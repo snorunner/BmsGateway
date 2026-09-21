@@ -1,4 +1,9 @@
 <Solution>
-  <Project Path="src/BmsGateway.Transport/BmsGateway.Transport.csproj" />
-  <Project Path="src/BmsGateway.App/BmsGateway.App.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/BmsGateway.App/BmsGateway.App.csproj"/>
+    <Project Path="src/BmsGateway.Transport/BmsGateway.Transport.csproj"/>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BmsGateway.Transport.Tests/BmsGateway.Transport.Tests.csproj"/>
+  </Folder>
 </Solution>
