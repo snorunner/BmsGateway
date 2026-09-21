@@ -12,4 +12,7 @@
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BmsGateway.Transport\BmsGateway.Transport.csproj" />
+  </ItemGroup>
 </Project>
