@@ -32,7 +32,7 @@ static class Program
         }
         else
         {
-            Console.WriteLine($"\n--- Request Failed ---");
+            Console.WriteLine("\n--- Request Failed ---");
         }
 
         // 6. Stop the transport

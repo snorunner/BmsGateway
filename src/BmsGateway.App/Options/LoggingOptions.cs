@@ -3,7 +3,7 @@ namespace BmsGateway.App.Options;
 
 public sealed class LoggingOptions
 {
-    public const string SectionName = "Logging";
+    public const string SectionName = "Logger";
 
     [Required]
     public string MinimumLevel { get; set; } = "Information";

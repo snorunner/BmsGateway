@@ -14,5 +14,10 @@ public static class SettingsExtensions
             .AddOptions<AzureOptions>()
             .Bind(builder.Configuration.GetSection(AzureOptions.SectionName))
             .ValidateOnStart();
+
+        builder.Services
+            .AddOptions<CommunicationOptions>()
+            .Bind(builder.Configuration.GetSection(CommunicationOptions.SectionName))
+            .ValidateOnStart();
     }
 }
