@@ -9,5 +9,10 @@ public static class SettingsExtensions
             .AddOptions<LoggingOptions>()
             .Bind(builder.Configuration.GetSection(LoggingOptions.SectionName))
             .ValidateOnStart();
+
+        builder.Services
+            .AddOptions<AzureOptions>()
+            .Bind(builder.Configuration.GetSection(AzureOptions.SectionName))
+            .ValidateOnStart();
     }
 }
