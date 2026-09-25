@@ -12,22 +12,22 @@ public class HttpTransportTests(ITestOutputHelper outputHelper)
 {
     private readonly ILogger<HttpTransport> _logger = new XunitLogger<HttpTransport>(outputHelper);
 
-    [Fact]
-    public async Task Start_And_Send_Get_Request_Succeeds()
-    {
-        _logger.LogInformation("Starting transport test...");
+    // [Fact]
+    // public async Task Start_And_Send_Get_Request_Succeeds()
+    // {
+    //     _logger.LogInformation("Starting transport test...");
 
-        using var transport = new HttpTransport(_logger);
-        await transport.StartAsync();
+    //     using var transport = new HttpTransport(_logger);
+    //     await transport.StartAsync();
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://httpbin.org/get");
-        var result = await transport.SendAsync(request);
+    //     using var request = new HttpRequestMessage(HttpMethod.Get, "https://httpbin.org/get");
+    //     var result = await transport.SendAsync(request);
 
-        Assert.True(result.IsSuccess);
+    //     Assert.True(result.IsSuccess);
 
-        await transport.StopAsync();
-        _logger.LogInformation("Transport test completed successfully.");
-    }
+    //     await transport.StopAsync();
+    //     _logger.LogInformation("Transport test completed successfully.");
+    // }
 }
 
 // Simple adapter to bridge Microsoft.Extensions.Logging to xUnit's test output

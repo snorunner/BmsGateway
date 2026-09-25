@@ -1,9 +1,9 @@
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
-using BmsTransport.Cloud.Auth;
+using BmsGateway.Cloud.Auth;
 using Microsoft.Extensions.Logging;
 
-namespace BmsTransport.Cloud.Azure;
+namespace BmsGateway.Cloud.Azure;
 
 public sealed class KeyVaultService
 {

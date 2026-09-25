@@ -1,9 +1,9 @@
 using Microsoft.Azure.Devices.Client;
 using Microsoft.Extensions.Logging;
-using BmsTransport.Cloud.Abstractions;
+using BmsGateway.Cloud.Abstractions;
 using Stateless;
 
-namespace BmsTransport.Cloud.Azure;
+namespace BmsGateway.Cloud.Azure;
 
 
 public class AzureIotDevice

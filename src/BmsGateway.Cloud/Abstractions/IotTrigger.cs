@@ -1,4 +1,4 @@
-namespace BmsTransport.Cloud.Abstractions;
+namespace BmsGateway.Cloud.Abstractions;
 
 public enum IotTrigger
 {

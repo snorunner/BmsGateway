@@ -1,6 +1,6 @@
 using System.Security.Cryptography.X509Certificates;
 
-namespace BmsTransport.Cloud.Auth;
+namespace BmsGateway.Cloud.Auth;
 
 public sealed class PfxFileCertificateSource(string path, string? password = null) : ICertificateSource
 {

@@ -5,9 +5,9 @@ using Microsoft.Azure.Devices.Provisioning.Client.Transport;
 using Microsoft.Azure.Devices.Shared;
 using System.Security.Cryptography;
 using System.Text;
-using BmsTransport.Cloud.Auth;
+using BmsGateway.Cloud.Auth;
 
-namespace BmsTransport.Cloud.Azure;
+namespace BmsGateway.Cloud.Azure;
 
 public class DeviceProvisioningService(
     KeyVaultService keyVaultService,

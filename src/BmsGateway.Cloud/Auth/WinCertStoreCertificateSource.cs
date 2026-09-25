@@ -3,7 +3,7 @@ using System.Security.Principal;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 
-namespace BmsTransport.Cloud.Auth;
+namespace BmsGateway.Cloud.Auth;
 
 public sealed class WinCertStoreCertificateSource : ICertificateSource
 {
