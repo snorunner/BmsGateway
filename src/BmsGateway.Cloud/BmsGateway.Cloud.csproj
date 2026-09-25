@@ -13,6 +13,11 @@
     <PackageReference Include="Microsoft.Azure.Devices.Provisioning.Client" />
     <PackageReference Include="Microsoft.Azure.Devices.Provisioning.Transport.Mqtt" />
     <PackageReference Include="Microsoft.Azure.Devices.Shared" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Stateless" />
   </ItemGroup>

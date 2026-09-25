@@ -4,6 +4,7 @@ public enum IotTrigger
 {
     Start,
     Connect,
+    Connected,
     Disconnect,
     Fault,
     Send,
