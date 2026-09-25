@@ -17,8 +17,10 @@ public sealed class SqliteDeviceProvisioningStore(
         return entity is null
             ? null
             : new DeviceProvisioningResult(
+                entity.RegistrationId,
                 entity.DeviceId,
-                entity.AssignedHub);
+                entity.AssignedHub,
+                entity.ProvisionedAt);
     }
 
     public async Task SaveAsync(
@@ -32,8 +34,10 @@ public sealed class SqliteDeviceProvisioningStore(
         {
             db.DeviceProvisioning.Add(new DeviceProvisioningEntity
             {
+                RegistrationId = result.RegistrationId,
                 DeviceId = result.DeviceId,
-                AssignedHub = result.AssignedHub
+                AssignedHub = result.AssignedHub,
+                ProvisionedAt = result.ProvisionedAt
             });
         }
         else

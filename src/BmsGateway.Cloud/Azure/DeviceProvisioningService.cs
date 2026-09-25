@@ -1,38 +1,34 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Azure.Devices.Client;
 using Microsoft.Azure.Devices.Provisioning.Client;
 using Microsoft.Azure.Devices.Provisioning.Client.Transport;
 using Microsoft.Azure.Devices.Shared;
 using System.Security.Cryptography;
 using System.Text;
-using BmsGateway.Cloud.Auth;
+using BmsGateway.Cloud.Abstractions;
 
 namespace BmsGateway.Cloud.Azure;
 
-public class DeviceProvisioningService(
+public sealed class DeviceProvisioningService(
     KeyVaultService keyVaultService,
+    IDeviceProvisioningStore store,
     string deviceId,
     string scopeId,
     ILogger<DeviceProvisioningService> logger)
 {
     private readonly KeyVaultService _keyVaultService = keyVaultService;
+    private readonly IDeviceProvisioningStore _store = store;
     private readonly ILogger<DeviceProvisioningService> _logger = logger;
-    private DeviceClient? _deviceClient;
     private string? _groupKey;
-    private string? _hostName;
-    private string? _deviceId = deviceId;
-    private readonly string? _scopeId = scopeId;
-    private ProvisioningDeviceClient? _provisioningDeviceClient;
+    private readonly string _deviceId = deviceId;
+    private string? _registrationID;
+    private readonly string _scopeId = scopeId;
 
-    public async Task<DeviceClient> ProvisionDeviceAsync(string secretName, CancellationToken ct = default)
+    public async Task<DeviceProvisioningResult> ProvisionAsync(CancellationToken ct = default)
     {
-        if (_deviceClient != null)
-            return _deviceClient;
-
         _logger.LogInformation("Provisioning Azure IoT device.");
 
         if (string.IsNullOrEmpty(_groupKey))
-            _groupKey = await _keyVaultService.GetDeviceProvisioningEnrollmentGroupKeyAsync(secretName);
+            _groupKey = await _keyVaultService.GetDeviceProvisioningEnrollmentGroupKeyAsync(ct);
 
         var keyBytes = Convert.FromBase64String(_groupKey);
         using var hmac = new HMACSHA256(keyBytes);
@@ -47,14 +43,14 @@ public class DeviceProvisioningService(
 
         var transport = new ProvisioningTransportHandlerMqtt();
 
-        _provisioningDeviceClient = ProvisioningDeviceClient.Create(
+        var provisioningDeviceClient = ProvisioningDeviceClient.Create(
             globalDeviceEndpoint: "global.azure-devices-provisioning.net",
             idScope: _scopeId,
             securityProvider: security,
             transport: transport
         );
 
-        var registrationResult = await _provisioningDeviceClient.RegisterAsync(ct);
+        var registrationResult = await provisioningDeviceClient.RegisterAsync(ct);
 
         _logger.LogInformation("Azure DPS registration result: {result}.", registrationResult.Status);
 
@@ -63,17 +59,40 @@ public class DeviceProvisioningService(
             throw new Exception($"DPS registration failed: {registrationResult.Status}");
         }
 
-        _hostName = registrationResult.AssignedHub;
-        _deviceId = registrationResult.DeviceId;
+        _registrationID = registrationResult.DeviceId;
 
-        var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
+        var result = new DeviceProvisioningResult(
+            RegistrationId: _registrationID,
+            DeviceId: _deviceId ?? "Unconfigured",
+            AssignedHub: registrationResult.AssignedHub,
+            ProvisionedAt: DateTimeOffset.UtcNow
+            );
+
+        await _store.SaveAsync(result, ct);
+
+        return result;
+    }
+
+    public async Task<DeviceProvisioningResult> GetOrProvisionAsync(CancellationToken ct = default)
+    {
+        var existing = await _store.GetAsync(
             _deviceId,
-            deviceKey
-        );
+            ct);
 
-        _deviceClient = DeviceClient.Create(_hostName, auth, TransportType.Mqtt);
+        if (existing is not null)
+        {
+            _logger.LogInformation(
+                "Found existing Azure IoT provisioning for registration {RegistrationId} on hub {AssignedHub}.",
+                existing.RegistrationId,
+                existing.AssignedHub);
 
-        _logger.LogInformation("Azure IoT device has been successfully provisioned in IoTHub.");
-        return _deviceClient;
+            return existing;
+        }
+
+        _logger.LogInformation(
+            "No existing Azure IoT provisioning found for registration {DeviceId}.",
+            _deviceId);
+
+        return await ProvisionAsync(ct);
     }
 }

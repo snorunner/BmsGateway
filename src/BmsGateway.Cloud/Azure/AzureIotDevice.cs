@@ -6,13 +6,13 @@ using Stateless;
 namespace BmsGateway.Cloud.Azure;
 
 
-public class AzureIotDevice
+public sealed class AzureIotDevice : ICloudEdgeDevice
 {
-    public string Name;
+    public string Name { get; }
 
-    private DeviceClient? _deviceClient;
+    // private DeviceClient? _deviceClient;
 
-    private readonly SemaphoreSlim _connectionLock = new(1, 1);
+    // private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private readonly DeviceProvisioningService _deviceProvisioningService;
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
     private readonly ILogger<AzureIotDevice> _logger;
@@ -52,21 +52,6 @@ public class AzureIotDevice
 
     public async Task ConnectAsync(CancellationToken ct = default)
     {
-        if (_stateMachine.State == IotState.Ready)
-            return;
-
-        await _connectionLock.WaitAsync(ct);
-
-        try
-        {
-            if (_stateMachine.State == IotState.Ready)
-                return;
-
-            _deviceClient ??= await _deviceProvisioningService.ProvisionDeviceAsync(Name, ct);
-        }
-        finally
-        {
-            _connectionLock.Release();
-        }
+        throw new NotImplementedException("TODO");
     }
 }
