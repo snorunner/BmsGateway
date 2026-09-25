@@ -13,7 +13,7 @@ static class Program
         using var transport = new HttpTransport();
 
         // 2. Start the transport (fires the Stateless Start trigger)
-        await transport.StartAsync();
+        // await transport.StartAsync();
 
         // 3. Create a GET request to a public testing endpoint
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://httpXYZbin.org/get");
@@ -39,3 +39,12 @@ static class Program
         await transport.StopAsync();
     }
 }
+
+
+// TODO:
+// Gzip suffix for '-base64' on device id when compression parameter is set to true
+// errordescription column order/headers
+// ask abhishek about spark native unzip function for base64 decode specifically?
+// check if multiple devices types can work at once on a single driver instance
+// E008 -> warning
+// add feature for warnings in addition to errors

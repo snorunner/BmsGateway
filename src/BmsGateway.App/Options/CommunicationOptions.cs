@@ -12,8 +12,11 @@ public sealed class CommunicationOptions
     public int RequestTimeoutSeconds { get; set; } = 5;
 
     [Range(1, int.MaxValue)]
-    public int MaxConsecutiveFaultsPauseThreshold { get; set; } = 5;
+    public int RequestRetryCount { get; set; } = 5;
+
+    [Range(0.01, 1.00)]
+    public double PauseFailureRatio { get; set; } = 0.8;
 
     [Range(1, int.MaxValue)]
-    public int MaxConsecutiveFaultsStopThreshold { get; set; } = 10;
+    public int CircuitBreakDurationSeconds { get; set; } = 1800;
 }

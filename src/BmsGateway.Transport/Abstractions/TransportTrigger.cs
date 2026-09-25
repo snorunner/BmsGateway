@@ -4,8 +4,8 @@ public enum TransportTrigger
 {
     Start,
     Stop,
-    Fault,
+    Degrade,
     Send,
     Success,
-    Pause
+    Fault
 }
