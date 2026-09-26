@@ -9,8 +9,6 @@ namespace BmsGateway.Cloud.Azure;
 public sealed class AzureIotDevice : ICloudEdgeDevice
 {
     private DeviceClient? _deviceClient;
-
-    // private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private readonly DeviceProvisioningService _deviceProvisioningService;
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
     private readonly ILogger<AzureIotDevice> _logger;

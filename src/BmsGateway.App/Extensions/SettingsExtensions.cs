@@ -19,5 +19,10 @@ public static class SettingsExtensions
             .AddOptions<CommunicationOptions>()
             .Bind(builder.Configuration.GetSection(CommunicationOptions.SectionName))
             .ValidateOnStart();
+
+        builder.Services
+            .AddOptions<BmsOptions>()
+            .Bind(builder.Configuration.GetSection(BmsOptions.SectionName))
+            .ValidateOnStart();
     }
 }

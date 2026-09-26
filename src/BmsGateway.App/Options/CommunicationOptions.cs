@@ -5,6 +5,8 @@ public sealed class CommunicationOptions
 {
     public const string SectionName = "Communication";
 
+    public bool KeepAlive { get; set; } = false;
+
     [Range(1, int.MaxValue)]
     public int RequestDelaySeconds { get; set; } = 2;
 

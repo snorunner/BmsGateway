@@ -1,155 +1,117 @@
 using BmsGateway.Transport.Abstractions;
-using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Polly;
-using Polly.Retry;
 using Stateless;
-using System.Net.Sockets;
-using System.Net;
 
 namespace BmsGateway.Transport.Http;
 
-public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseMessage>, IDisposable
+public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseMessage>, IAsyncDisposable
 {
     private readonly ILogger<HttpTransport> _logger;
-    private readonly string _informationalEndpoint;
-    private readonly int _requestDelaySeconds;
-    private readonly HttpClient _client;
+    private readonly IHttpClientFactory _clientFactory;
+    private readonly string _httpClientName;
+    private readonly TimeSpan _requestDelay;
+
     private readonly StateMachine<TransportState, TransportTrigger> _stateMachine;
-    private readonly ResiliencePipeline<HttpResponseMessage> _retryPipeline;
+    private readonly SemaphoreSlim _stateLock = new(1, 1);
 
     public TransportState CurrentState => _stateMachine.State;
     public event EventHandler<TransportState>? StateChanged;
 
     public HttpTransport(
-        int requestDelaySeconds = 5,
-        int requestTimeoutSeconds = 15,
-        double pauseFailureRatio = 0.8,
-        int requestRetryCount = 5,
-        int circuitBreakDurationSeconds = 1800,
-        string informationalEndpoint = "not configured",
-        bool keepAlive = false,
+        IHttpClientFactory clientFactory,
+        string httpClientName,
+        int requestDelay,
         ILogger<HttpTransport>? logger = null)
     {
-        // if (!keepAlive)
-        // {
-        //     var handler = new SocketsHttpHandler
-        //     {
-        //         PooledConnectionLifetime = TimeSpan.Zero,
-        //         PooledConnectionIdleTimeout = TimeSpan.Zero,
-        //         ConnectTimeout = TimeSpan.FromSeconds(requestTimeoutSeconds)
-        //     };
-
-        //     _client = new HttpClient(handler);
-        // }
-        // else
-        // {
-        //     _client = new HttpClient();
-        // }
-
-        var handler = new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = keepAlive
-                ? TimeSpan.MaxValue
-                : TimeSpan.Zero,
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 1
-        };
-
-        _client = new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromSeconds(requestTimeoutSeconds)
-        };
-
+        _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
+        _httpClientName = httpClientName ?? throw new ArgumentNullException(nameof(httpClientName));
         _logger = logger ?? NullLogger<HttpTransport>.Instance;
-
-        _requestDelaySeconds = requestDelaySeconds;
-
-        _informationalEndpoint = informationalEndpoint;
+        _requestDelay = TimeSpan.FromSeconds(requestDelay);
 
         _stateMachine = new StateMachine<TransportState, TransportTrigger>(TransportState.Created);
-
-        var retryBuilder = new ResiliencePipelineBuilder<HttpResponseMessage>()
-            .AddRetry(new RetryStrategyOptions<HttpResponseMessage>
-            {
-                MaxRetryAttempts = requestRetryCount,
-                Delay = TimeSpan.FromSeconds(requestDelaySeconds),
-                BackoffType = DelayBackoffType.Exponential,
-                UseJitter = true,
-                ShouldHandle = new PredicateBuilder<HttpResponseMessage>()
-                    .Handle<HttpRequestException>()
-                    .Handle<TaskCanceledException>()
-                    .HandleResult(response => (int)response.StatusCode >= 500)
-            })
-            .AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
-            {
-                MinimumThroughput = 10,
-                FailureRatio = pauseFailureRatio,
-                SamplingDuration = TimeSpan.FromMinutes(10),
-                BreakDuration = TimeSpan.FromSeconds(circuitBreakDurationSeconds),
-                ShouldHandle = new PredicateBuilder<HttpResponseMessage>()
-                    .Handle<HttpRequestException>()
-                    .Handle<TaskCanceledException>()
-                    .HandleResult(response => (int)response.StatusCode >= 500),
-                OnOpened = args =>
-                {
-                    _logger.LogWarning("Circuit breaker for {InformationalEndpoint} opened. Next attempt in {BreakDuration}", _informationalEndpoint, args.BreakDuration);
-                    return ValueTask.CompletedTask;
-                }
-            });
-
-        retryBuilder.Name = _informationalEndpoint;
-        _retryPipeline = retryBuilder.Build();
-
         ConfigureStateMachine();
-
-        if (_stateMachine.CanFire(TransportTrigger.Start))
-            _stateMachine.Fire(TransportTrigger.Start);
     }
 
     private void ConfigureStateMachine()
     {
         _stateMachine.OnTransitioned(transition => StateChanged?.Invoke(this, transition.Destination));
 
+        _stateMachine.Configure(TransportState.Created)
+            .Permit(TransportTrigger.Start, TransportState.Ready);
+
         _stateMachine.Configure(TransportState.Ready)
             .Permit(TransportTrigger.Send, TransportState.Sending)
-            .Permit(TransportTrigger.Stop, TransportState.Stopped)
-            .Permit(TransportTrigger.Degrade, TransportState.Degraded);
+            // .Permit(TransportTrigger.Degrade, TransportState.Degraded)
+            .Permit(TransportTrigger.Stop, TransportState.Stopped);
+
 
         _stateMachine.Configure(TransportState.Sending)
             .Permit(TransportTrigger.Success, TransportState.Ready)
             .Permit(TransportTrigger.Fault, TransportState.Ready)
-            .Permit(TransportTrigger.Degrade, TransportState.Degraded)
+            // .Permit(TransportTrigger.Degrade, TransportState.Degraded)
             .Permit(TransportTrigger.Stop, TransportState.Stopped);
 
-        _stateMachine.Configure(TransportState.Degraded)
-            .Permit(TransportTrigger.Success, TransportState.Ready)
-            .Permit(TransportTrigger.Fault, TransportState.Degraded)
-            .Permit(TransportTrigger.Stop, TransportState.Stopped);
+        // _stateMachine.Configure(TransportState.Degraded)
+        //     .Permit(TransportTrigger.Success, TransportState.Ready)
+        //     .Permit(TransportTrigger.Fault, TransportState.Degraded)
+        //     .Permit(TransportTrigger.Stop, TransportState.Stopped);
 
         _stateMachine.Configure(TransportState.Stopped)
             .Permit(TransportTrigger.Start, TransportState.Ready);
     }
 
-    public Task StopAsync(CancellationToken _ = default)
+    public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        if (_stateMachine.CanFire(TransportTrigger.Stop))
-            _stateMachine.Fire(TransportTrigger.Stop);
+        await _stateLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (_stateMachine.CanFire(TransportTrigger.Start))
+            {
+                _stateMachine.Fire(TransportTrigger.Start);
+                _logger.LogInformation("Started HttpTransport for endpoint name: {ClientName}", _httpClientName);
+            }
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
 
-        _logger.LogInformation("Stopped HttpTransport for {InformationalEndpoint}!", _informationalEndpoint);
-        return Task.CompletedTask;
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _stateLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (_stateMachine.CanFire(TransportTrigger.Stop))
+            {
+                _stateMachine.Fire(TransportTrigger.Stop);
+                _logger.LogInformation("Stopped HttpTransport for endpoint name: {ClientName}", _httpClientName);
+            }
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
     }
 
     public async Task<TransportResult<HttpResponseMessage>> SendAsync(HttpRequestMessage requestMessage, CancellationToken cancellationToken = default)
     {
-        if (_stateMachine.CanFire(TransportTrigger.Send))
+        await _stateLock.WaitAsync(cancellationToken);
+        try
         {
-            _stateMachine.Fire(TransportTrigger.Send);
+            if (_stateMachine.CanFire(TransportTrigger.Send))
+            {
+                _stateMachine.Fire(TransportTrigger.Send);
+            }
+            else
+            {
+                throw new InvalidOperationException($"Cannot send message on {_httpClientName} when state is {_stateMachine.State}");
+            }
         }
-        else
+        finally
         {
-            throw new InvalidOperationException($"Cannot send message on {_informationalEndpoint} when state is {_stateMachine.State}");
+            _stateLock.Release();
         }
 
         TransportResult<HttpResponseMessage> result;
@@ -157,9 +119,11 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
 
         try
         {
-            var response = await _retryPipeline.ExecuteAsync(
-                async ct => await _client.SendAsync(requestMessage, ct),
-                cancellationToken);
+            // Create client from factory. Resilience handlers (Retry, Circuit Breaker) 
+            // are bound to this named client inside DI setup.
+            var client = _clientFactory.CreateClient(_httpClientName);
+
+            var response = await client.SendAsync(requestMessage, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
@@ -172,6 +136,13 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
                 result = TransportResult<HttpResponseMessage>.Failure(response, $"Request failed with status code: {response.StatusCode}");
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Caller requested cancellation directly — do not treat as a transport fault state transition, or handle gracefully
+            nextTrigger = TransportTrigger.Fault;
+            result = TransportResult<HttpResponseMessage>.Failure("The request was canceled by the caller.");
+            throw;
+        }
         catch (Exception e)
         {
             nextTrigger = TransportTrigger.Fault;
@@ -179,17 +150,27 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
         }
         finally
         {
-            if (_stateMachine.CanFire(nextTrigger))
+            await _stateLock.WaitAsync();
+            try
             {
-                _stateMachine.Fire(nextTrigger);
+                if (_stateMachine.CanFire(nextTrigger))
+                {
+                    _stateMachine.Fire(nextTrigger);
+                }
+            }
+            finally
+            {
+                await Task.Delay(_requestDelay);
+                _stateLock.Release();
             }
         }
 
         return result;
     }
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
-        _client.Dispose();
+        _stateLock.Dispose();
+        return ValueTask.CompletedTask;
     }
 }

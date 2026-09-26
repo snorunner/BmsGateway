@@ -15,7 +15,7 @@ public static class LoggingExtensions
         builder.Logging.ClearProviders();
 
         Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Debug)
+            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Information)
             .Enrich.FromLogContext()
             .WriteTo.Console()
             .WriteTo.File(

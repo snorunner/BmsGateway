@@ -6,6 +6,7 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.AddSettings();
 builder.AddAppLogging();
+builder.AddTransports();
 
 builder.Services.AddCloudServices();
 
