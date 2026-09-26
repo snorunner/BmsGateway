@@ -6,6 +6,7 @@ using Polly;
 using Polly.Retry;
 using Stateless;
 using System.Net.Sockets;
+using System.Net;
 
 namespace BmsGateway.Transport.Http;
 
@@ -31,23 +32,35 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
         bool keepAlive = false,
         ILogger<HttpTransport>? logger = null)
     {
-        if (!keepAlive)
-        {
-            var handler = new SocketsHttpHandler
-            {
-                PooledConnectionLifetime = TimeSpan.Zero,
-                PooledConnectionIdleTimeout = TimeSpan.Zero,
-                ConnectTimeout = TimeSpan.FromSeconds(requestTimeoutSeconds)
-            };
+        // if (!keepAlive)
+        // {
+        //     var handler = new SocketsHttpHandler
+        //     {
+        //         PooledConnectionLifetime = TimeSpan.Zero,
+        //         PooledConnectionIdleTimeout = TimeSpan.Zero,
+        //         ConnectTimeout = TimeSpan.FromSeconds(requestTimeoutSeconds)
+        //     };
 
-            _client = new HttpClient(handler);
-        }
-        else
-        {
-            _client = new HttpClient();
-        }
+        //     _client = new HttpClient(handler);
+        // }
+        // else
+        // {
+        //     _client = new HttpClient();
+        // }
 
-        _client.Timeout = TimeSpan.FromSeconds(requestTimeoutSeconds);
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = keepAlive
+                ? TimeSpan.MaxValue
+                : TimeSpan.Zero,
+            AutomaticDecompression = DecompressionMethods.All,
+            MaxConnectionsPerServer = 1
+        };
+
+        _client = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(requestTimeoutSeconds)
+        };
 
         _logger = logger ?? NullLogger<HttpTransport>.Instance;
 

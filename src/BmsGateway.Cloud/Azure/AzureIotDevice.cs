@@ -2,7 +2,6 @@ using Microsoft.Azure.Devices.Client;
 using Microsoft.Extensions.Logging;
 using BmsGateway.Cloud.Abstractions;
 using Stateless;
-using System.Security.Cryptography;
 
 namespace BmsGateway.Cloud.Azure;
 
