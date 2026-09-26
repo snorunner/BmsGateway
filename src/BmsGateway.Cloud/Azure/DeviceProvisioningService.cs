@@ -65,8 +65,8 @@ public sealed class DeviceProvisioningService(
             RegistrationId: _registrationID,
             DeviceId: _deviceId ?? "Unconfigured",
             AssignedHub: registrationResult.AssignedHub,
-            ProvisionedAt: DateTimeOffset.UtcNow
-            );
+            DeviceKey: deviceKey,
+            ProvisionedAt: DateTimeOffset.UtcNow);
 
         await _store.SaveAsync(result, ct);
 

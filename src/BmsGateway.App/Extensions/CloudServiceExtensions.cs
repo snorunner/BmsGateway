@@ -1,8 +1,8 @@
-using Microsoft.EntityFrameworkCore;
-using BmsGateway.Cloud.Persistence.Sqlite;
 using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Cloud.Azure;
+using BmsGateway.Cloud.Persistence.Json;
 using BmsGateway.App.Factories;
+
 namespace BmsGateway.App.Extensions;
 
 public static class CloudServiceExtensions
@@ -10,38 +10,19 @@ public static class CloudServiceExtensions
     public static IServiceCollection AddCloudServices(
         this IServiceCollection services)
     {
-        services.AddCloudPersistence();
+        services.AddSingleton<IDeviceProvisioningStore>(_ =>
+            new JsonDeviceProvisioningStore(
+                Path.Combine(
+                    AppContext.BaseDirectory,
+                    "Data",
+                    "cloudpersistence.json")));
 
-        services.AddScoped<CloudEdgeDeviceFactory>();
+        services.AddSingleton<CloudEdgeDeviceFactory>();
 
-        return services;
-    }
-
-    public static IServiceCollection AddCloudPersistence(this IServiceCollection services)
-    {
-        var dataDirectory = Path.Combine(
-            AppContext.BaseDirectory,
-            "Data");
-
-        Directory.CreateDirectory(dataDirectory);
-
-        var databasePath = Path.Combine(
-            dataDirectory,
-            "cloudpersistence.db");
-
-        services.AddDbContext<CloudDbContext>(options => options.UseSqlite($"Data Source={databasePath}"));
-
-        services.AddScoped<IDeviceProvisioningStore, SqliteDeviceProvisioningStore>();
+        services.AddSingleton<ICloudEdgeDevice>(sp =>
+            sp.GetRequiredService<CloudEdgeDeviceFactory>()
+                .CreateAzure());
 
         return services;
-    }
-
-    public static async Task InitializeCloudPersistenceAsync(this IServiceProvider services)
-    {
-        await using var scope = services.CreateAsyncScope();
-
-        var db = scope.ServiceProvider.GetRequiredService<CloudDbContext>();
-
-        await db.Database.MigrateAsync();
     }
 }

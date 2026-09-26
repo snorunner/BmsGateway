@@ -1,9 +1,13 @@
+using BmsGateway.Cloud.Abstractions;
+
 namespace BmsGateway.App;
 
-public class Worker(ILogger<Worker> logger) : BackgroundService
+public class Worker(ICloudEdgeDevice cloudEdgeDevice, ILogger<Worker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await cloudEdgeDevice.ConnectAsync(stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             if (logger.IsEnabled(LogLevel.Information))

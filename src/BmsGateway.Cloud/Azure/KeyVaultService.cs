@@ -31,8 +31,6 @@ public sealed class KeyVaultService
 
         _secretName = secretName;
 
-        _logger.LogDebug("Creating SecretClient for Azure KeyVault.");
-
         _secretClient = new SecretClient(
             new Uri(keyvaultUrl),
             clientCertificateCredential);

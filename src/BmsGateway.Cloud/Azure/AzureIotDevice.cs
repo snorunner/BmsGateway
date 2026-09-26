@@ -2,15 +2,14 @@ using Microsoft.Azure.Devices.Client;
 using Microsoft.Extensions.Logging;
 using BmsGateway.Cloud.Abstractions;
 using Stateless;
+using System.Security.Cryptography;
 
 namespace BmsGateway.Cloud.Azure;
 
 
 public sealed class AzureIotDevice : ICloudEdgeDevice
 {
-    public string Name { get; }
-
-    // private DeviceClient? _deviceClient;
+    private DeviceClient? _deviceClient;
 
     // private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private readonly DeviceProvisioningService _deviceProvisioningService;
@@ -18,11 +17,9 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
     private readonly ILogger<AzureIotDevice> _logger;
 
     public AzureIotDevice(
-        string name,
         DeviceProvisioningService deviceProvisioningService,
         ILogger<AzureIotDevice> logger)
     {
-        Name = name;
         _deviceProvisioningService = deviceProvisioningService;
         _stateMachine = new StateMachine<IotState, IotTrigger>(IotState.Created);
         _logger = logger;
@@ -52,6 +49,16 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
     public async Task ConnectAsync(CancellationToken ct = default)
     {
-        throw new NotImplementedException("TODO");
+        _logger.LogInformation("Connection to Azure IoT device...");
+
+        var provisioning = await _deviceProvisioningService.GetOrProvisionAsync(ct);
+
+        var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
+            provisioning.DeviceId,
+            provisioning.DeviceKey);
+
+        _deviceClient = DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt);
+
+        _logger.LogInformation("Azure IoT Device has been provisioned successfully");
     }
 }

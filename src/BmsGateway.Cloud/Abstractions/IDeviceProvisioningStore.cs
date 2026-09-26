@@ -11,8 +11,4 @@ public interface IDeviceProvisioningStore
     Task SaveAsync(
         DeviceProvisioningResult result,
         CancellationToken ct = default);
-
-    Task DeleteAsync(
-        string deviceId,
-        CancellationToken ct = default);
 }
