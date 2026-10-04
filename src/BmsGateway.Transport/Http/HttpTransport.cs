@@ -160,8 +160,16 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
             }
             finally
             {
-                await Task.Delay(_requestDelay);
                 _stateLock.Release();
+            }
+
+            try
+            {
+                await Task.Delay(_requestDelay, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+
             }
         }
 

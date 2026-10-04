@@ -8,6 +8,8 @@ namespace BmsGateway.Cloud.Azure;
 
 public sealed class AzureIotDevice : ICloudEdgeDevice
 {
+    public bool Connected { get; private set; }
+
     private DeviceClient? _deviceClient;
     private readonly DeviceProvisioningService _deviceProvisioningService;
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
@@ -57,5 +59,6 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         _deviceClient = DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt);
 
         _logger.LogInformation("Azure IoT Device has been provisioned successfully");
+        Connected = true;
     }
 }
