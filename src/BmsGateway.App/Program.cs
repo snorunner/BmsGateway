@@ -20,6 +20,7 @@ builder.Services.AddSingleton<BmsHandlerFactory>();
 // builder.Services.AddHostedService<Worker>();
 builder.Services.AddHostedService<BmsSupervisor>();
 builder.Services.AddHostedService<TelemetryWorker>();
+builder.Services.AddHostedService<MaximumLifetimeWorker>();
 
 // Host
 var host = builder.Build();

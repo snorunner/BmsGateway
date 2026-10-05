@@ -24,5 +24,10 @@ public static class SettingsExtensions
             .AddOptions<BmsOptions>()
             .Bind(builder.Configuration.GetSection(BmsOptions.SectionName))
             .ValidateOnStart();
+
+        builder.Services
+            .AddOptions<RuntimeOptions>()
+            .Bind(builder.Configuration.GetSection(RuntimeOptions.SectionName))
+            .ValidateOnStart();
     }
 }

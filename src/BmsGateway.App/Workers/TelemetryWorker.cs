@@ -30,7 +30,7 @@ public sealed class TelemetryWorker(
         // Optional initial delay to disjoint and let BMS handlers boot up and populate some data first
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
