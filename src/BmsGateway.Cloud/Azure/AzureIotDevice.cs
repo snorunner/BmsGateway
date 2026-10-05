@@ -138,7 +138,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
             {
                 if (item is null) continue;
                 var obj = item as JsonObject ?? new JsonObject { ["value"] = item };
-                if (!obj.ContainsKey("Data")) yield return obj;
+                if (obj.ContainsKey("Data")) yield return obj;
             }
         }
         else if (payload is JsonObject obj)
