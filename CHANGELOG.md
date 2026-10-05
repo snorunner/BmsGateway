@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### To-Do
 - Exit codes
+- Add runtime timer
 - Re-enable health telemetry via OpenTelemetry
 - errordescription column order/headers
 - Add one-offs

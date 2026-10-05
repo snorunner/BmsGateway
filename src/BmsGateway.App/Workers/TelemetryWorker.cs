@@ -7,7 +7,8 @@ namespace BmsGateway.App.Workers;
 public sealed class TelemetryWorker(
     ICloudEdgeDevice iotDevice,
     DbReader dbReader,
-    ILogger<TelemetryWorker> logger) : BackgroundService
+    ILogger<TelemetryWorker> logger,
+    MetricsTracker metricsTracker) : BackgroundService
 {
     private readonly ICloudEdgeDevice _iotDevice = iotDevice;
     private readonly DbReader _dbReader = dbReader;
@@ -15,6 +16,8 @@ public sealed class TelemetryWorker(
 
     private DateTime _lastFullFrameTime = DateTime.UtcNow;
     private DateTime _lastDbCleanTime = DateTime.UtcNow;
+
+    private readonly MetricsTracker _mt = metricsTracker;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

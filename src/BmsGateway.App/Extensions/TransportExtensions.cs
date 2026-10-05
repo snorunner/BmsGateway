@@ -24,8 +24,19 @@ public static class TransportExtensions
             .Entries
             ?? [];
 
+        HashSet<string> seen = [];
+
         foreach (var ep in endpoints)
         {
+            if (seen.Contains(ep.Ip))
+            {
+                continue;
+            }
+            else
+            {
+                seen.Add(ep.Ip);
+            }
+
             string uriString = ep.BmsType switch
             {
                 BmsType.Danfoss => $"http://{ep.Ip}/http/xml.cgi",

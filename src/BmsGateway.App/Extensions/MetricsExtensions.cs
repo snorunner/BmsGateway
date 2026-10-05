@@ -8,15 +8,19 @@ public static class MetricsExtensions
 {
     public static IHostApplicationBuilder AddAppOpenTelemetry(this IHostApplicationBuilder builder)
     {
-        _ = builder.Services.AddOpenTelemetry()
+        builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics =>
             {
-                // 1. Listen to HttpClient metrics
+                // 1. Listen to Polly metrics
                 metrics.AddMeter("Polly");
 
-                // 2. Add console exporter with customized export interval
-                _ = metrics.AddConsoleExporter(static (_, metricReaderOptions) => metricReaderOptions.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 5000);
+                // // 2. Optional: Keep console exporter if you want text output too
+                // metrics.AddConsoleExporter(static (_, metricReaderOptions) =>
+                //     metricReaderOptions.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 30_000);
             });
+
+        // Register your in-memory MetricsTracker as a singleton service
+        builder.Services.AddSingleton<MetricsTracker>();
 
         return builder;
     }
