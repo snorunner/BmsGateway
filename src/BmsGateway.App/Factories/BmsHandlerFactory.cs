@@ -40,8 +40,19 @@ public sealed class BmsHandlerFactory
         var handlers = new List<BmsHandler>();
         IBmsClient bmsClient;
 
+        HashSet<string> seen = [];
+
         foreach (var entry in _bmsOptions.Entries)
         {
+            if (seen.Contains(entry.Ip))
+            {
+                continue;
+            }
+            else
+            {
+                seen.Add(entry.Ip);
+            }
+
             var transport = new HttpTransport(
                 clientFactory: _clientFactory,
                 httpClientName: entry.Ip,
