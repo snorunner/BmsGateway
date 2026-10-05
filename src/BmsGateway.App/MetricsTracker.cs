@@ -34,25 +34,47 @@ public sealed class MetricsTracker : IDisposable
         _listener.Start();
     }
 
+    // Inside MetricsTracker.cs, update RecordMeasurement to maintain state:
+    private readonly ConcurrentDictionary<string, EndpointHealthSummary> _endpointHealth = new();
+
     private void RecordMeasurement<T>(string instrumentName, T value, ReadOnlySpan<KeyValuePair<string, object?>> tags) where T : struct
     {
-        var tagDict = new Dictionary<string, object?>();
+        string ip = "unknown";
+        string exceptionType = string.Empty;
+        bool isHandledFailure = false;
+
         foreach (var tag in tags)
         {
-            tagDict[tag.Key] = tag.Value;
+            if (tag.Key == "pipeline.name")
+                ip = tag.Value?.ToString()?.Split('-')[0] ?? "unknown"; // Extracts "127.0.0.1" from "127.0.0.1-Pipeline"
+
+            if (tag.Key == "exception.type" && tag.Value != null)
+                exceptionType = tag.Value.ToString()!;
+
+            if (tag.Key == "attempt.handled" && tag.Value is bool handled)
+                isHandledFailure = handled;
         }
 
-        _logger.LogInformation(
-            "🫀 [MetricsTracker] Metric -> Name: {Name} | Value: {Value} ({Type}) | Tags: {Tags}",
-            instrumentName,
-            value,
-            typeof(T).Name,
-            string.Join(", ", tagDict.Select(kv => $"{kv.Key} = {kv.Value}"))
-        );
+        var summary = _endpointHealth.GetOrAdd(ip, _ => new EndpointHealthSummary());
 
-        // Store in-memory for your background service to inspect later
-        _capturedMetrics[instrumentName] = new { Value = value, Tags = tagDict, Timestamp = DateTime.UtcNow };
+        if (isHandledFailure || !string.IsNullOrEmpty(exceptionType))
+        {
+            summary.ConsecutiveFailures++;
+            summary.LastFailure = DateTime.UtcNow;
+            summary.LastException = exceptionType;
+            summary.Status = "DegradedOrOpen";
+        }
+        else
+        {
+            summary.ConsecutiveFailures = 0;
+            summary.LastSuccess = DateTime.UtcNow;
+            summary.Status = "Healthy";
+        }
     }
+
+    public EndpointHealthSummary GetHealthForIp(string ip) =>
+        _endpointHealth.TryGetValue(ip, out var summary) ? summary : new EndpointHealthSummary();
+
 
     public object? GetLatestMetric(string instrumentName)
     {
@@ -60,4 +82,13 @@ public sealed class MetricsTracker : IDisposable
     }
 
     public void Dispose() => _listener.Dispose();
+}
+
+public class EndpointHealthSummary
+{
+    public DateTime? LastSuccess { get; set; }
+    public DateTime? LastFailure { get; set; }
+    public int ConsecutiveFailures { get; set; }
+    public string Status { get; set; } = "Unknown";
+    public string LastException { get; set; } = string.Empty;
 }

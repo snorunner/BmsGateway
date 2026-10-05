@@ -1,6 +1,9 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using BmsGateway.App.Options;
 using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Storage.Telemetry;
+using Microsoft.Extensions.Options;
 
 namespace BmsGateway.App.Workers;
 
@@ -8,7 +11,8 @@ public sealed class TelemetryWorker(
     ICloudEdgeDevice iotDevice,
     DbReader dbReader,
     ILogger<TelemetryWorker> logger,
-    MetricsTracker metricsTracker) : BackgroundService
+    MetricsTracker metricsTracker,
+    IOptions<BmsOptions> bmsOptions) : BackgroundService
 {
     private readonly ICloudEdgeDevice _iotDevice = iotDevice;
     private readonly DbReader _dbReader = dbReader;
@@ -17,18 +21,28 @@ public sealed class TelemetryWorker(
     private DateTime _lastFullFrameTime = DateTime.UtcNow;
     private DateTime _lastDbCleanTime = DateTime.UtcNow;
 
-    private readonly MetricsTracker _mt = metricsTracker;
+    private readonly MetricsTracker _metricsTracker = metricsTracker;
+    private readonly BmsOptions _bmsOptions = bmsOptions.Value;
+    private HashSet<string> _healthIps = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Optional initial delay to disjoint and let BMS handlers boot up and populate some data first
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             return;
+        }
+
+        foreach (var entry in _bmsOptions.Entries)
+        {
+            if (_healthIps.Contains(entry.Ip))
+                continue;
+
+            _healthIps.Add(entry.Ip);
         }
 
         while (!stoppingToken.IsCancellationRequested)
@@ -59,6 +73,18 @@ public sealed class TelemetryWorker(
                         _logger.LogInformation("No changes detected in delta. Skipping cloud dispatch.");
                         continue;
                     }
+                }
+
+                foreach (var ip in _healthIps)
+                {
+                    JsonObject healthEntry = new()
+                    {
+                        ["Ip"] = ip,
+                        ["DeviceKey"] = "HealthTelemetry",
+                        ["Data"] = JsonSerializer.SerializeToNode(_metricsTracker.GetHealthForIp(ip))
+                    };
+
+                    dataToSend.Add(healthEntry);
                 }
 
                 await _iotDevice.SendAsync(dataToSend, stoppingToken);

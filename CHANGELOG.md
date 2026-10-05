@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Duplicated IP filtering
 - Azure IoT device is now stateless compatible
 - HttpTransports are now stateless compatible
+- Health telemetry now piggybacks on iot send events, reducing message calls and billing
 
 ### Changed
 - Retries are now handled by native HttpClientFactory and Polly
@@ -28,11 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Blazor WebServer and associated WebUI componentry
 - Informational SQL logs from EntityFrameworkCore
 - Disabled experimental "list" command from Danfoss
+- Health telemetry interval
 
 ### To-Do
 - Exit codes
 - Add runtime timer
-- Re-enable health telemetry via OpenTelemetry
 - errordescription column order/headers
 - Add one-offs
 - E008 -> warning
