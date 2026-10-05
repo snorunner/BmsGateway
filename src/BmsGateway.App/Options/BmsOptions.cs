@@ -4,5 +4,5 @@ public sealed class BmsOptions
 {
     public const string SectionName = "Bms";
 
-    public List<BmsRecord> Bms { get; set; } = [];
+    public List<BmsRecord> Entries { get; set; } = [];
 }

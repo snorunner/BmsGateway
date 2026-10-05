@@ -1,20 +1,18 @@
 using BmsGateway.Transport.Protocols;
 using BmsGateway.Storage.Telemetry;
-using Microsoft.Extensions.Logging;
 using BmsGateway.Transport.Http;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using BmsGateway.Transport.Abstractions;
 
 namespace BmsGateway.Transport.Clients;
 
 public sealed class E2DeviceClient(
     HttpTransport transport,
     string deviceIp,
-    DbReader dbReader,
-    ILoggerFactory loggerFactory)
+    DbReader dbReader) : IBmsClient
 {
-    private readonly EmersonE2Protocol _protocol = new EmersonE2Protocol();
-    private readonly ILogger<E2DeviceClient> _logger = loggerFactory.CreateLogger<E2DeviceClient>();
+    private readonly EmersonE2Protocol _protocol = new();
     private readonly HttpTransport _transport = transport;
     private readonly string _ip = deviceIp;
     private readonly DbReader _dbReader = dbReader;

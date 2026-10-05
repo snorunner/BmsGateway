@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Removed
 - Blazor WebServer and associated WebUI componentry
+- Informational SQL logs from EntityFrameworkCore
 
 ### To-Do
 - Add compression

@@ -3,7 +3,6 @@ using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Clients;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using EFCore.BulkExtensions;
@@ -13,7 +12,13 @@ namespace BmsGateway.Transport.Handlers;
 public sealed class BmsHandler
 {
     private readonly IBmsClient _bmsClient;
-    private readonly Channel<HandlerCommand> _cmdQueue = Channel.CreateUnbounded<HandlerCommand>();
+    private readonly Channel<ClientCommand> _cmdQueue = Channel.CreateUnbounded<ClientCommand>(new UnboundedChannelOptions
+    {
+        SingleReader = true
+    });
+
+    private int _queuedCount = 0; // Tracks active items in the queue safely
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BmsHandler> _logger;
     private readonly CancellationTokenSource _cts = new();
@@ -30,26 +35,66 @@ public sealed class BmsHandler
         ILogger<BmsHandler> logger
     )
     {
-        _bmsClient = bmsClient;
-        _scopeFactory = scopeFactory;
-        _logger = logger;
+        DeviceIp = deviceIp ?? throw new ArgumentNullException(nameof(deviceIp));
+        DeviceType = deviceType ?? throw new ArgumentNullException(nameof(deviceType));
+        _bmsClient = bmsClient ?? throw new ArgumentNullException(nameof(bmsClient));
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-        LoopTask = Task.Run(() => RunAsync(_cts.Token));
-        DeviceIp = deviceIp;
-        DeviceType = deviceType;
+        LoopTask = Task.WhenAll(
+            RunConsumerAsync(_cts.Token),
+            RunPollerProducerAsync(_cts.Token)
+        );
     }
 
-    private async Task RunAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Consumer loop: processes commands sequentially from the channel.
+    /// </summary>
+    private async Task RunConsumerAsync(CancellationToken cancellationToken)
+    {
+        await foreach (var cmd in _cmdQueue.Reader.ReadAllAsync(cancellationToken))
+        {
+            try
+            {
+                await ExecutePollStepAsync(cmd, cancellationToken);
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Unhandled exception while processing command {Step} for IP {IP}.", cmd.Name, DeviceIp);
+            }
+            finally
+            {
+                // Decrement tracked count once processing finishes
+                Interlocked.Decrement(ref _queuedCount);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Producer loop: generates polling sequence commands only if the queue is empty.
+    /// </summary>
+    private async Task RunPollerProducerAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                await foreach (var cmd in _bmsClient.GetPollingSequenceAsync(cancellationToken))
+                // Only enqueue a new polling sequence if our tracked queue count is 0
+                if (Volatile.Read(ref _queuedCount) == 0)
                 {
-                    if (cancellationToken.IsCancellationRequested) break;
-                    await ExecutePollStepAsync(cmd, cancellationToken);
+                    await foreach (var cmd in _bmsClient.GetPollingSequenceAsync(cancellationToken))
+                    {
+                        if (cancellationToken.IsCancellationRequested) break;
+
+                        Interlocked.Increment(ref _queuedCount);
+                        if (!_cmdQueue.Writer.TryWrite(cmd))
+                        {
+                            Interlocked.Decrement(ref _queuedCount);
+                        }
+                    }
                 }
+
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -57,37 +102,45 @@ public sealed class BmsHandler
             }
             catch (Exception e)
             {
-                _logger.LogError(e, "An unexpected error occured while polling.");
-                try
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                _logger.LogError(e, "Error occurred in polling sequence producer for IP {IP}.", DeviceIp);
+                await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
             }
         }
     }
 
+    /// <summary>
+    /// Allows external components or user inputs to safely queue custom/manual commands.
+    /// </summary>
+    public bool TryEnqueueCommand(ClientCommand command)
+    {
+        Interlocked.Increment(ref _queuedCount);
+        if (_cmdQueue.Writer.TryWrite(command))
+        {
+            return true;
+        }
+
+        Interlocked.Decrement(ref _queuedCount);
+        return false;
+    }
+
     private async Task ExecutePollStepAsync(ClientCommand cmd, CancellationToken cancellationToken)
     {
-        _logger.LogDebug("Executing poll step {Step}", cmd.Name);
+        _logger.LogDebug("Executing poll step {Step} for IP {IP}.", cmd.Name, DeviceIp);
 
-        JsonNode? json = null;
+        JsonNode? json;
         try
         {
             json = await cmd.Action(cancellationToken);
         }
         catch (Exception e)
         {
-            _logger.LogError(e, "An error occurred while executing a step {Step}.", cmd.Name);
+            _logger.LogError(e, "An error occurred while executing step {Step} for IP {IP}.", cmd.Name, DeviceIp);
             return;
         }
 
         if (json is null)
         {
-            _logger.LogWarning("Poll step {Step} returned null.");
+            _logger.LogWarning("Poll step {Step} for IP {IP} returned null.", cmd.Name, DeviceIp);
             return;
         }
 
@@ -124,12 +177,13 @@ public sealed class BmsHandler
         }
         else
         {
-            _logger.LogWarning("There was no data to insert for step {Step}", cmd.Name);
+            _logger.LogWarning("There was no data to insert for step {Step} for IP {IP}.", cmd.Name, DeviceIp);
         }
     }
 
     public void Stop()
     {
         _cts.Cancel();
+        _cmdQueue.Writer.TryComplete();
     }
 }

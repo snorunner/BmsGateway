@@ -17,5 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="..\BmsGateway.Transport\BmsGateway.Transport.csproj" />
     <ProjectReference Include="..\BmsGateway.Cloud\BmsGateway.Cloud.csproj" />
+    <ProjectReference Include="..\BmsGateway.Storage\BmsGateway.Storage.csproj" />
   </ItemGroup>
 </Project>

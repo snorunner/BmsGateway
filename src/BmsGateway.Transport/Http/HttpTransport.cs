@@ -1,6 +1,7 @@
 using BmsGateway.Transport.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Polly.CircuitBreaker;
 using Stateless;
 
 namespace BmsGateway.Transport.Http;
@@ -11,6 +12,7 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
     private readonly IHttpClientFactory _clientFactory;
     private readonly string _httpClientName;
     private readonly TimeSpan _requestDelay;
+    private readonly TimeSpan _breakDelay;
 
     private readonly StateMachine<TransportState, TransportTrigger> _stateMachine;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
@@ -22,15 +24,19 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
         IHttpClientFactory clientFactory,
         string httpClientName,
         int requestDelay,
+        int breakDelay,
         ILogger<HttpTransport>? logger = null)
     {
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
         _httpClientName = httpClientName ?? throw new ArgumentNullException(nameof(httpClientName));
         _logger = logger ?? NullLogger<HttpTransport>.Instance;
         _requestDelay = TimeSpan.FromSeconds(requestDelay);
+        _breakDelay = TimeSpan.FromSeconds(breakDelay);
 
         _stateMachine = new StateMachine<TransportState, TransportTrigger>(TransportState.Created);
         ConfigureStateMachine();
+
+        _stateMachine.Fire(TransportTrigger.Start);
     }
 
     private void ConfigureStateMachine()
@@ -142,6 +148,14 @@ public sealed class HttpTransport : ITransport<HttpRequestMessage, HttpResponseM
             nextTrigger = TransportTrigger.Fault;
             result = TransportResult<HttpResponseMessage>.Failure("The request was canceled by the caller.");
             throw;
+        }
+        catch (BrokenCircuitException)
+        {
+            nextTrigger = TransportTrigger.Fault;
+            _logger.LogWarning("Excessive failures on IP {IP}. Resting for {Seconds} seconds", _httpClientName, _breakDelay.TotalSeconds);
+            result = TransportResult<HttpResponseMessage>.Failure("The circuit was opened by the retry policy.");
+            await Task.Delay(_breakDelay, cancellationToken);
+            _logger.LogInformation("Break over for IP {IP}", _httpClientName);
         }
         catch (Exception e)
         {

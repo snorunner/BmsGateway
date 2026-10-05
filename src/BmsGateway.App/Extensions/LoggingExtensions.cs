@@ -15,14 +15,29 @@ public static class LoggingExtensions
         builder.Logging.ClearProviders();
 
         Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Information)
+            .MinimumLevel.Is(
+                Enum.TryParse<Serilog.Events.LogEventLevel>(
+                    loggingOptions.MinimumLevel,
+                    true,
+                    out var parsed
+                )
+                ? parsed
+                : Serilog.Events.LogEventLevel.Information
+            )
+
+            .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", Serilog.Events.LogEventLevel.Error)
+
             .Enrich.FromLogContext()
-            .WriteTo.Console()
+            .WriteTo.Console(
+                outputTemplate: "{Timestamp:yyy-MM-dd HH:mm:ss.fff zzz} " +
+                    "[{Level:u3}] [{SourceContext}] " +
+                    "{Message:lj}{NewLine}"
+            )
             .WriteTo.File(
                 path: loggingOptions.FilePath,
                 outputTemplate: "{Timestamp:yyy-MM-dd HH:mm:ss.fff zzz} " +
-                    "[{Level:u3}] " +
-                    "{Message:lj}{NewLine}{Exception}",
+                    "[{Level:u3}] [{SourceContext}] " +
+                    "{Message:lj}{NewLine}",
                 fileSizeLimitBytes: loggingOptions.FileSizeLimitBytes,
                 rollingInterval: RollingInterval.Day,
                 rollOnFileSizeLimit: true,

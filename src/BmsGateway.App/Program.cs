@@ -1,5 +1,6 @@
-using BmsGateway.App;
 using BmsGateway.App.Extensions;
+using BmsGateway.App.Workers;
+using BmsGateway.Storage.Telemetry;
 
 // builder
 var builder = Host.CreateApplicationBuilder(args);
@@ -9,10 +10,16 @@ builder.AddAppLogging();
 builder.AddTransports();
 
 builder.Services.AddCloudServices();
+builder.Services.AddAppDatabase("Data/database.db");
 
-builder.Services.AddHostedService<Worker>();
+builder.Services.AddSingleton<DbReader>();
+
+// builder.Services.AddHostedService<Worker>();
+builder.Services.AddHostedService<BmsSupervisor>();
 
 // Host
 var host = builder.Build();
+
+host.Services.EnsureAppDatabaseCreated();
 
 await host.RunAsync();

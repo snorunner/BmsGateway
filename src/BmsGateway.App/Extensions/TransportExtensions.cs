@@ -20,8 +20,10 @@ public static class TransportExtensions
     {
         var endpoints = builder.Configuration
             .GetSection(BmsOptions.SectionName)
-            .Get<List<BmsRecord>>()
+            .Get<BmsOptions>()?
+            .Entries
             ?? [];
+
 
         foreach (var ep in endpoints)
         {

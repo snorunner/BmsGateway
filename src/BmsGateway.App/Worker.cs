@@ -17,6 +17,7 @@ public class Worker(
         var testTransport = new HttpTransport(
             clientFactory,
             requestDelay: 5,
+            breakDelay: 5,
             httpClientName: "127.0.0.1",
             logger: null);
 
