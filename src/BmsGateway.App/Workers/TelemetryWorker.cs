@@ -1,0 +1,91 @@
+using System.Text.Json.Nodes;
+using BmsGateway.Cloud.Abstractions;
+using BmsGateway.Storage.Telemetry;
+
+namespace BmsGateway.App.Workers;
+
+public sealed class TelemetryWorker(
+    ICloudEdgeDevice iotDevice,
+    DbReader dbReader,
+    ILogger<TelemetryWorker> logger) : BackgroundService
+{
+    private readonly ICloudEdgeDevice _iotDevice = iotDevice;
+    private readonly DbReader _dbReader = dbReader;
+    private readonly ILogger<TelemetryWorker> _logger = logger;
+
+    private DateTime _lastFullFrameTime = DateTime.UtcNow;
+    private DateTime _lastDbCleanTime = DateTime.UtcNow;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // Optional initial delay to disjoint and let BMS handlers boot up and populate some data first
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
+
+                _logger.LogInformation("Evaluating telemetry for sync...");
+
+                JsonArray dataToSend;
+                bool isFullFrame = false;
+
+                // Check if it's time for a full frame sync
+                if (DateTime.UtcNow - _lastFullFrameTime >= TimeSpan.FromMinutes(60))
+                {
+                    _logger.LogInformation("Sending full frame of telemetry data.");
+                    dataToSend = await _dbReader.GetHotRowsAsJsonAsync(stoppingToken);
+                    isFullFrame = true;
+                }
+                else
+                {
+                    _logger.LogInformation("Sending delta frame of telemetry data.");
+                    dataToSend = await _dbReader.GetDeltaAsync(stoppingToken);
+
+                    if (dataToSend.Count == 0)
+                    {
+                        _logger.LogInformation("No changes detected in delta. Skipping cloud dispatch.");
+                        continue;
+                    }
+                }
+
+                await _iotDevice.SendAsync(dataToSend, stoppingToken);
+
+                if (isFullFrame)
+                {
+                    await _dbReader.ReplaceSnapshotAsync(stoppingToken);
+                    _lastFullFrameTime = DateTime.UtcNow;
+                }
+
+                // Periodic database cleanup
+                if (DateTime.UtcNow - _lastDbCleanTime >= TimeSpan.FromDays(3))
+                {
+                    _logger.LogInformation("Performing scheduled database cleanup.");
+                    await _dbReader.CleanDbAsync(stoppingToken);
+                    _lastDbCleanTime = DateTime.UtcNow;
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Normal shutdown
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Telemetry worker encountered an error during dispatch cycle. " +
+                    "The worker will continue and retry on the next cycle.");
+            }
+        }
+    }
+}

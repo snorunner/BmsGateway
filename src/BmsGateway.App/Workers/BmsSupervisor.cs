@@ -42,6 +42,7 @@ public sealed class BmsSupervisor : BackgroundService
 
         foreach (var entry in _bmsOptions.Entries)
         {
+            // TODO: create factory
             handlers.Add(
                 new BmsHandler(
                     deviceIp: entry.Ip,
@@ -61,5 +62,7 @@ public sealed class BmsSupervisor : BackgroundService
             );
         }
         _logger.LogInformation("Created {Count} handlers.", handlers.Count);
+
+        // TODO: add health telemetry
     }
 }

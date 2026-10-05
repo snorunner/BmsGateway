@@ -16,6 +16,7 @@ builder.Services.AddSingleton<DbReader>();
 
 // builder.Services.AddHostedService<Worker>();
 builder.Services.AddHostedService<BmsSupervisor>();
+builder.Services.AddHostedService<TelemetryWorker>();
 
 // Host
 var host = builder.Build();

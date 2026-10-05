@@ -5,16 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - 2026-09-25
+## [2.0.0] - 2026-10-05
 
 ### Added
 - Secure persistent DPS registration storage to minimize calls to DPS
+- Base64-encoded, ztsd-compressed payload size reduction
+- Dynamic and configurable request failure ratios to circuit break BMS connections
 
 ### Changed
 - Retries are now handled by native HttpClientFactory and Polly
 - Circuit breaking is now handled by native HttpClientFactory and Polly
 - appsettings.json configuration arguments
 - Retry behavior when attempting a particular request
+- Now only sends compressed payloads
+- Retries now have exponential backoff enabled
 
 ### Removed
 - Blazor WebServer and associated WebUI componentry

@@ -48,13 +48,12 @@ public static class TransportExtensions
                     : TimeSpan.Zero,
                 AutomaticDecompression = DecompressionMethods.All,
                 MaxConnectionsPerServer = 1
-            })
+            }) // TODO: cancellation?
             .AddResilienceHandler($"Pipeline-{ep.Ip}", (ResiliencePipelineBuilder<HttpResponseMessage> builder, ResilienceHandlerContext context) =>
             {
                 var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();
                 var logger = loggerFactory.CreateLogger($"BmsGateway.Resilience.{ep.Ip}");
 
-                // 1. Configure standard resilience options with lower throughput for quick testing
                 builder.AddRetry(new HttpRetryStrategyOptions
                 {
                     MaxRetryAttempts = commSettings.RequestRetryCount,

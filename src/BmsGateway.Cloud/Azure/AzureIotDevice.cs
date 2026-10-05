@@ -10,13 +10,13 @@ using Microsoft.Azure.Devices.Client.Exceptions;
 
 namespace BmsGateway.Cloud.Azure;
 
-
 public sealed class AzureIotDevice : ICloudEdgeDevice
 {
     private DeviceClient? _deviceClient;
     private readonly DeviceProvisioningService _deviceProvisioningService;
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
     private readonly ILogger<AzureIotDevice> _logger;
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     public AzureIotDevice(
         DeviceProvisioningService deviceProvisioningService,
@@ -51,67 +51,82 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
     public async Task ConnectAsync(CancellationToken ct = default)
     {
-        if (_stateMachine.State == IotState.Ready)
-            return;
+        await _sendLock.WaitAsync(ct);
+        try
+        {
+            if (_stateMachine.State == IotState.Ready)
+                return;
 
-        _logger.LogInformation("Connection to Azure IoT device...");
+            _logger.LogInformation("Connecting to Azure IoT device...");
 
-        var provisioning = await _deviceProvisioningService.GetOrProvisionAsync(ct);
+            var provisioning = await _deviceProvisioningService.GetOrProvisionAsync(ct);
 
-        var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
-            provisioning.DeviceId,
-            provisioning.DeviceKey);
+            var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
+                provisioning.DeviceId,
+                provisioning.DeviceKey);
 
-        _deviceClient = DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt);
+            _deviceClient = DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt);
 
-        _logger.LogInformation("Azure IoT Device has been provisioned successfully");
+            if (_stateMachine.CanFire(IotTrigger.Connect))
+                _stateMachine.Fire(IotTrigger.Connect);
+
+            _logger.LogInformation("Azure IoT Device has been provisioned and connected successfully");
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 
     public async Task SendAsync(JsonNode payload, CancellationToken ct)
     {
-        // TODO: retry/backoff/error handle logic? polly? opentelemetry?
-        if (_stateMachine.CanFire(IotTrigger.Connect))
-            await ConnectAsync(ct);
-
         if (_stateMachine.State != IotState.Ready)
         {
-            _logger.LogError("Azure IoT device refusing to send while in state {State}", _stateMachine.State);
-            throw new InvalidOperationException($"Cannot request to send while in state {_stateMachine.State}");
+            await ConnectAsync(ct);
         }
 
-        var enumerablePayload = NormalizeForHub(payload);
-        var messagesToSend = ChunkMessages(enumerablePayload);
-
-        foreach (var msg in messagesToSend)
+        await _sendLock.WaitAsync(ct);
+        try
         {
-            if (_stateMachine.State == IotState.Ready)
+            if (_stateMachine.State != IotState.Ready)
             {
-                IotTrigger nextTrigger = IotTrigger.Fault;
+                throw new InvalidOperationException($"Cannot send while in state {_stateMachine.State}");
+            }
+
+            var enumerablePayload = NormalizeForHub(payload);
+            var messagesToSend = ChunkMessages(enumerablePayload);
+
+            foreach (var msg in messagesToSend)
+            {
                 try
                 {
-                    nextTrigger = IotTrigger.Send;
+                    _stateMachine.Fire(IotTrigger.Send);
+
                     await _deviceClient!.SendEventAsync(msg, ct);
                     await Task.Delay(TimeSpan.FromMilliseconds(800), ct);
+
                     _logger.LogInformation("Message sent to Azure IotHub successfully. Size (bytes): {Size}", msg.GetBytes());
                     _stateMachine.Fire(IotTrigger.Success);
                 }
                 catch (IotHubException e)
                 {
-                    nextTrigger = IotTrigger.Fault;
-                    _logger.LogWarning(e, "Azure IoT device failed to send due to an IotHubException. It is now cooling down for {Seconds} seconds", 180);
+                    _logger.LogWarning(e, "Azure IoT device failed to send due to an IotHubException. Cooling down...");
+                    _stateMachine.Fire(IotTrigger.Fault);
                     await Task.Delay(TimeSpan.FromSeconds(180), ct);
+                    break;
                 }
                 catch (Exception e)
                 {
-                    nextTrigger = IotTrigger.Fault;
-                    _logger.LogError(e, "An unexpected error occured while sending to Azure that is not an expected transient issue. Review recommended. It is now cooling down for {Seconds} seconds", 180);
+                    _logger.LogError(e, "Unexpected error while sending to Azure.");
+                    _stateMachine.Fire(IotTrigger.Fault);
                     await Task.Delay(TimeSpan.FromSeconds(180), ct);
-                }
-                finally
-                {
-                    _stateMachine.Fire(nextTrigger);
+                    break;
                 }
             }
+        }
+        finally
+        {
+            _sendLock.Release();
         }
     }
 
@@ -121,23 +136,14 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         {
             foreach (var item in arr)
             {
-                if (item is null)
-                    continue;
-
+                if (item is null) continue;
                 var obj = item as JsonObject ?? new JsonObject { ["value"] = item };
-
-                if (!obj.ContainsKey("Data"))
-                    yield return obj;
+                if (!obj.ContainsKey("Data")) yield return obj;
             }
         }
         else if (payload is JsonObject obj)
         {
-            if (obj.ContainsKey("Data"))
-                yield return obj;
-        }
-        else
-        {
-            yield break;
+            if (obj.ContainsKey("Data")) yield return obj;
         }
     }
 
@@ -184,7 +190,6 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
             var finalCompressed = HubCompressor.ZstdB64Compress(finalJson);
 
             var message = new Message(Encoding.UTF8.GetBytes(finalCompressed));
-
             messages.Add(message);
 
             index += bestFit;
