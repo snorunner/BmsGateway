@@ -84,8 +84,14 @@ public sealed class TelemetryWorker(
                         ["Data"] = JsonSerializer.SerializeToNode(_metricsTracker.GetHealthForIp(ip))
                     };
 
+                    if (healthEntry["Data"] is JsonObject data)
+                    {
+                        data["Version"] = AppInfo.GetAppVersion();
+                    }
+
                     dataToSend.Add(healthEntry);
                 }
+
 
                 await _iotDevice.SendAsync(dataToSend, stoppingToken);
 

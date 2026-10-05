@@ -33,7 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### To-Do
 - Exit codes
-- Add runtime timer
 - errordescription column order/headers
 - Add one-offs
 - E008 -> warning
