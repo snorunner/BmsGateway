@@ -12,5 +12,8 @@
     <PackageReference Include="Polly" />
     <PackageReference Include="Stateless" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BmsGateway.Storage\BmsGateway.Storage.csproj" />
+  </ItemGroup>
 
 </Project>

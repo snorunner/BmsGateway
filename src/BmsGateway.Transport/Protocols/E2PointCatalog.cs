@@ -2,8 +2,8 @@ namespace BmsGateway.Transport.Protocols;
 
 public static class E2PointCatalog
 {
-    public static readonly IReadOnlyList<E2PointDefinition> All = new List<E2PointDefinition>
-    {
+    public static readonly IReadOnlyList<E2PointDefinition> All =
+    [
         new(1, "OUTPUT", 2048),
         new(103, "RELAY OUT 1", 1),
         new(103, "RELAY OUT 2", 2),
@@ -551,7 +551,7 @@ public static class E2PointCatalog
         new(98, "IN BYPASS", 2053),
         new(98, "ACTIVE SCHED", 2054),
         new(98, "DAY SCHED IN", 22)
-    };
+    ];
 
     public static readonly IReadOnlyDictionary<int, List<E2PointDefinition>> ByCellType =
         All
