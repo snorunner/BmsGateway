@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Secure persistent DPS registration storage to minimize calls to DPS
+- Azure DPS/cached results are able to retry dynamically
 - Base64-encoded, ztsd-compressed payload size reduction
 - Dynamic and configurable request failure ratios to circuit break BMS connections
 
@@ -17,7 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Circuit breaking is now handled by native HttpClientFactory and Polly
 - appsettings.json configuration arguments
 - Retry behavior when attempting a particular request
-- Now only sends compressed payloads
 - Retries now have exponential backoff enabled
 
 ### Removed
@@ -25,7 +25,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Informational SQL logs from EntityFrameworkCore
 
 ### To-Do
-- Add compression
+- OpenTelemetry
+- Re-enable health telemetry
+- Re-enable Danfoss
+- Re-enable E3
+- Add one-offs
 
 ### Gemini Summary
-🏗️ 1. Understanding of the ProjectCore Objective: Build a resilient, transport-agnostic Gateway application to poll and communicate with multiple Building Management System (BMS) edge devices (Danfoss, Emerson E2, and Emerson E3 controllers) distributed across $N$ distinct IP endpoints.Architecture Pattern: A layered, stack-based composition model:$$\text{Background Polling Worker} \rightarrow \text{Protocol (Payload Builder)} \rightarrow \text{Transport (State \& Cooldown Wrapper)} \rightarrow \text{HttpClientFactory + Polly (Resilience / Sockets)}$$Workflow Goal: Read a JSON settings file, dynamically configure endpoints, manage continuous polling loops with rate-limiting cooldowns, record outcomes to a database, and handle edge cases gracefully without socket exhaustion.✅ 2. What We Accomplished & VerifiedDynamic Transport Extensions (TransportExtensions.cs):Built modular configuration extensions to parse vendor types (Danfoss, E2, E3) and dynamically register named HttpClient instances paired with low-level SocketsHttpHandler settings (Keep-Alives, compression, connection limits).Resilient Polly Pipeline Configuration:Configured explicit Polly v8 resilience pipelines with Exponential Backoff, Jitter, and Circuit Breakers.Verified transparent state transition logging (OnOpened, OnClosed, OnHalfOpened, and retry attempts) to ensure transparency over device health.Refactored HttpTransport Wrapper:Integrated IHttpClientFactory resolution via string names (httpClientName).Added a thread-safe SemaphoreSlim around state machine transitions using Stateless.Built-in mandatory post-request Cooldown Delay (_requestDelay) inside the finally block to enforce polling rate limits regardless of request success or failure.🚀 3. What We Need to Do Next (The Roadmap)When you return to this project, here are the logical next steps to finish the pipeline:Implement the Protocol Layer (IBmsProtocol):Create a protocol abstraction interface (IBmsProtocol) with implementations for Danfoss (XML endpoints), Emerson E2 (JSON-RPC), and Emerson E3 to construct bespoke HttpRequestMessage bodies dynamically.Build the Background Polling Coordinator / Worker:Wire up the background service that iterates over your configured BMS records, instantiates your protocol builders and HttpTransport stacks, and executes the continuous polling loops safely with cancellation token support.Database Integration:Wire up a scoped database context (IDbContext / Entity Framework Core) inside the worker loop to persist telemetry and communication results.
+1. Project Overview
+
+The BMS Gateway is a high-performance, resilient .NET 8 edge application designed to run on gateways deployed inside commercial facilities. Its primary mission is to:
+
+    Poll local Building Management System (BMS) hardware devices (such as Emerson E2 controllers) over local networks.
+
+    Persist raw telemetry locally into an SQLite database via high-performance bulk operations.
+
+    Sync data intelligently to the cloud (Azure IoT Hub), dynamically balancing bandwidth through delta compression and periodic full snapshots.
+
+    Resist network disruptions via robust background supervision, thread safety, and state-machine-managed cloud connectivity.
+
+2. Core Architectural Components & What We Built
+A. The Transport & Polling Pipeline (BmsHandler & IBmsClient)
+
+    The Actor/Mailbox Pattern: Each device IP gets its own dedicated BmsHandler. It utilizes a decoupled producer-consumer model using .NET Channels (Channel<ClientCommand>).
+
+    Producer (RunPollerProducerAsync): Periodically calls the BMS client's polling sequence if the queue is empty, pushing commands into the channel safely tracked by an atomic counter (_queuedCount).
+
+    Consumer (RunConsumerAsync & ExecutePollStepAsync): Sequentially executes commands, extracts raw JSON nodes, flattens them into key-value telemetry records, and uses EFCore.BulkExtensions for high-speed batch inserts.
+
+B. The Supervision Layer (BmsSupervisor)
+
+    Implements a hosted BackgroundService that reads device configurations at startup.
+
+    Dynamically instantiates and supervises individual BmsHandler workers, providing a unified registry and managing graceful shutdown sequences across the entire cluster.
+
+C. The Storage & Delta Engine (DbReader)
+
+    Acts as the local caching layer. It tracks changes over time so the application only sends bandwidth-heavy full frames once an hour (GetHotRowsAsJsonAsync), relying on compressed incremental diffs (GetDeltaAsync) for regular intervals.
+
+    Features automated snapshot replacement (ReplaceSnapshotAsync) and scheduled database pruning (CleanDbAsync).
+
+D. The Cloud Edge Pipeline (AzureIotDevice)
+
+    State Machine Protection: Utilizes the Stateless library combined with SemaphoreSlim thread synchronization to govern connection states (Created -> Disconnected -> Ready -> Sending).
+
+    Zstd + Base64 Compression Engine: Runs a binary search chunking algorithm to bundle telemetry rows, compress them via Zstd, encode them to Base64, and pack them safely under IoT Hub's size thresholds.
+
+3. Blueprint for Porting the Next 2 BMS Protocols
+
+Because the entire infrastructure (supervision, channels, bulk storage, delta reading, and Azure IoT Hub cloud dispatch) is completely agnostic to the underlying hardware, porting a new BMS protocol is a modular, plug-and-play task.
+
+To port a new protocol (let's call it VendorXClient), you only need to build two things: a protocol client and its data mapper.
+Step 1: Implement IBmsClient
+
+Your new client must implement the IBmsClient abstraction (or mirror the pattern used by E2DeviceClient). It needs to expose a method that yields polling commands:
+C#
+
+public interface IBmsClient
+{
+    // Returns an async stream of commands representing one full polling cycle
+    IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync(CancellationToken cancellationToken);
+}
+
+Step 2: Define ClientCommand Actions
+
+Each ClientCommand contains a Name (string) and an Action (a delegate that executes the network call and returns a JsonNode? representing the raw payload from the hardware device):
+C#
+
+public sealed record ClientCommand(
+    string Name,
+    Func<CancellationToken, Task<JsonNode?>> Action
+);
+
+Step 3: Map the Data Schema
+
+Inside BmsHandler.ExecutePollStepAsync, the code parses the returned JsonNode looking for a standard structure (device_key and a nested data dictionary of key-value metrics). As long as your new protocol client normalizes its hardware response into a compatible JsonArray format (or you adjust the mapper in ExecutePollStepAsync), the rest of the gateway—bulk storage, delta readers, and Azure transmission—will handle it automatically without changes.
+What's Next?
+
+Now that the core pipeline is fully mapped, tested with E2, and ready for expansion, would you like to dive into OpenTelemetry to add production-grade health telemetry, metrics, and tracing across these handlers and cloud pipelines?

@@ -125,7 +125,7 @@ public sealed class BmsHandler
 
     private async Task ExecutePollStepAsync(ClientCommand cmd, CancellationToken cancellationToken)
     {
-        _logger.LogDebug("Executing poll step {Step} for IP {IP}.", cmd.Name, DeviceIp);
+        _logger.LogInformation("Executing poll step {Step} for IP {IP}.", cmd.Name, DeviceIp);
 
         JsonNode? json;
         try

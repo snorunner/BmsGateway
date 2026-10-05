@@ -35,9 +35,7 @@ public class EmersonE2Protocol
     public async Task<JsonNode?> ParseResponseAsync(TransportResult<HttpResponseMessage> response, CancellationToken cancellationToken)
     {
         if (!response.IsSuccess || response.Value is null)
-        {
             return null;
-        }
 
         var json = await response.Value.Content.ReadAsStringAsync(cancellationToken);
         try

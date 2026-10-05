@@ -1,4 +1,5 @@
 using BmsGateway.App.Extensions;
+using BmsGateway.App.Factories;
 using BmsGateway.App.Workers;
 using BmsGateway.Storage.Telemetry;
 
@@ -13,6 +14,7 @@ builder.Services.AddCloudServices();
 builder.Services.AddAppDatabase("Data/database.db");
 
 builder.Services.AddSingleton<DbReader>();
+builder.Services.AddSingleton<BmsHandlerFactory>();
 
 // builder.Services.AddHostedService<Worker>();
 builder.Services.AddHostedService<BmsSupervisor>();

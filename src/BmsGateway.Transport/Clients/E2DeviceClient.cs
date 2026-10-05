@@ -21,7 +21,7 @@ public sealed class E2DeviceClient(
 
     public async IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (DateTime.UtcNow - _lastInitTime >= TimeSpan.FromHours(4))
+        if (DateTime.UtcNow - _lastInitTime >= TimeSpan.FromHours(6))
         {
             _lastInitTime = DateTime.UtcNow;
             foreach (var cmd in GetInitCommands())
