@@ -24,7 +24,6 @@ public static class TransportExtensions
             .Entries
             ?? [];
 
-
         foreach (var ep in endpoints)
         {
             string uriString = ep.BmsType switch
@@ -48,7 +47,7 @@ public static class TransportExtensions
                     : TimeSpan.Zero,
                 AutomaticDecompression = DecompressionMethods.All,
                 MaxConnectionsPerServer = 1
-            }) // TODO: cancellation?
+            })
             .AddResilienceHandler("Pipeline", (builder, context) =>
             {
                 var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();

@@ -59,7 +59,12 @@ public sealed class BmsHandlerFactory
                                         transport: transport,
                                         deviceIp: entry.Ip,
                                         dbReader: _dbReader),
-                BmsType.EmersonE3 => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
+                BmsType.EmersonE3 => new E3DeviceClient(
+                                        transport: transport,
+                                        deviceIp: entry.Ip,
+                                        dbReader: _dbReader,
+                                        transportEndpoint: $"http://{entry.Ip}/cgi-bin/mgw.cgi"
+                ),
                 BmsType.VeederRoot => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
                 BmsType.Mock => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
                 _ => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),

@@ -9,6 +9,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.AddSettings();
 builder.AddAppLogging();
 builder.AddTransports();
+// builder.AddAppOpenTelemetry();
 
 builder.Services.AddCloudServices();
 builder.Services.AddAppDatabase("Data/database.db");

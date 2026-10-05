@@ -71,7 +71,7 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory)
 
         // Convert TelemetryRecord -> TelemetrySnapshotRecord
         // TODO optimize this
-        var snapshotRows = changed.Select(x => new TelemetrySnapshotRecord
+        var snapshotRows = changed.ConvertAll(static x => new TelemetrySnapshotRecord
         {
             Ip = x.Ip,
             DeviceKey = x.DeviceKey,
@@ -79,7 +79,7 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory)
             DataValue = x.DataValue,
             Source = x.Source,
             Timestamp = x.Timestamp
-        }).ToList();
+        });
 
         // Bulk upsert into snapshot table
         await db.BulkInsertOrUpdateAsync(snapshotRows, cancellationToken: ct);
