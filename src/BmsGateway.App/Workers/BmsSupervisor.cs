@@ -13,11 +13,24 @@ public sealed class BmsSupervisor(
     {
         var handlers = _handlerFactory.CreateHandlers();
 
-        // TODO: add health telemetry
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            await Task.Delay(TimeSpan.FromMinutes(5));
-            _logger.LogDebug("Health telemetry debug placeholder");
+            // This yields control and waits indefinitely using 0 CPU cycles 
+            // until the host triggers shutdown (Ctrl+C).
+            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Shutting down handlers...");
+            // Expected on shutdown; safely swallows the exception.
+        }
+        finally
+        {
+            // Clean up all handlers immediately upon cancellation
+            foreach (var handler in handlers)
+            {
+                handler.Stop();
+            }
         }
     }
 }

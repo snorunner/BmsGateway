@@ -17,7 +17,7 @@ public sealed class BmsHandler
         SingleReader = true
     });
 
-    private int _queuedCount = 0; // Tracks active items in the queue safely
+    private int _queuedCount = 0;
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BmsHandler> _logger;
@@ -50,23 +50,35 @@ public sealed class BmsHandler
     /// <summary>
     /// Consumer loop: processes commands sequentially from the channel.
     /// </summary>
-    private async Task RunConsumerAsync(CancellationToken cancellationToken)
+   private async Task RunConsumerAsync(CancellationToken cancellationToken)
     {
-        await foreach (var cmd in _cmdQueue.Reader.ReadAllAsync(cancellationToken))
+        try
         {
-            try
+            await foreach (var cmd in _cmdQueue.Reader.ReadAllAsync(cancellationToken))
             {
-                await ExecutePollStepAsync(cmd, cancellationToken);
+                try
+                {
+                    // Check before each item
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await ExecutePollStepAsync(cmd, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception e)
+                {
+                    _logger.LogError(e, "Unhandled exception while processing command {Step} for IP {IP}.", cmd.Name, DeviceIp);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _queuedCount);
+                }
             }
-            catch (Exception e)
-            {
-                _logger.LogError(e, "Unhandled exception while processing command {Step} for IP {IP}.", cmd.Name, DeviceIp);
-            }
-            finally
-            {
-                // Decrement tracked count once processing finishes
-                Interlocked.Decrement(ref _queuedCount);
-            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Expected during shutdown
         }
     }
 
@@ -79,7 +91,6 @@ public sealed class BmsHandler
         {
             try
             {
-                // Only enqueue a new polling sequence if our tracked queue count is 0
                 if (Volatile.Read(ref _queuedCount) == 0)
                 {
                     await foreach (var cmd in _bmsClient.GetPollingSequenceAsync(cancellationToken))
@@ -98,12 +109,19 @@ public sealed class BmsHandler
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                break;
+                break; // Instantly drop out of the loop on Ctrl+C
             }
             catch (Exception e)
             {
                 _logger.LogError(e, "Error occurred in polling sequence producer for IP {IP}.", DeviceIp);
-                await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
     }
