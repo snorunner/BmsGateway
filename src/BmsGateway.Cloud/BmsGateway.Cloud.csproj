@@ -20,6 +20,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Stateless" />
+    <PackageReference Include="ZstdNet" />
   </ItemGroup>
 
 </Project>
