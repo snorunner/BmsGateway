@@ -17,14 +17,17 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
     private readonly ILogger<AzureIotDevice> _logger;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly bool _useCompression;
 
     public AzureIotDevice(
         DeviceProvisioningService deviceProvisioningService,
-        ILogger<AzureIotDevice> logger)
+        ILogger<AzureIotDevice> logger,
+        bool useCompression)
     {
         _deviceProvisioningService = deviceProvisioningService;
         _stateMachine = new StateMachine<IotState, IotTrigger>(IotState.Created);
         _logger = logger;
+        _useCompression = useCompression;
 
         ConfigureStateMachine();
 
@@ -94,7 +97,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
             }
 
             var enumerablePayload = NormalizeForHub(payload);
-            var messagesToSend = ChunkMessages(enumerablePayload);
+            var messagesToSend = ChunkMessages(enumerablePayload, _useCompression);
 
             foreach (var msg in messagesToSend)
             {
@@ -147,7 +150,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         }
     }
 
-    private static List<Message> ChunkMessages(IEnumerable<JsonObject> jsonPayloads)
+    private static List<Message> ChunkMessages(IEnumerable<JsonObject> jsonPayloads, bool compress)
     {
         var list = jsonPayloads.ToList();
         var messages = new List<Message>();
@@ -168,8 +171,18 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                     chunk.Add(list[index + i].DeepClone());
 
                 var jsonString = JsonSerializer.Serialize(chunk);
-                var compressedString = HubCompressor.ZstdB64Compress(jsonString);
-                int size = Encoding.UTF8.GetByteCount(compressedString);
+
+                int size;
+                if (compress)
+                {
+                    var compressedString = HubCompressor.ZstdB64Compress(jsonString);
+                    size = Encoding.UTF8.GetByteCount(compressedString);
+                }
+                else
+                {
+                    size = Encoding.UTF8.GetByteCount(jsonString);
+                }
+
 
                 if (size <= 238_000)
                 {
@@ -186,11 +199,20 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
             for (int i = 0; i < bestFit; i++)
                 finalChunk.Add(list[index + i].DeepClone());
 
-            var finalJson = JsonSerializer.Serialize(finalChunk);
-            var finalCompressed = HubCompressor.ZstdB64Compress(finalJson);
+            if (compress)
+            {
+                var finalJson = JsonSerializer.Serialize(finalChunk);
+                var finalCompressed = HubCompressor.ZstdB64Compress(finalJson);
+                var message = new Message(Encoding.UTF8.GetBytes(finalCompressed));
+                messages.Add(message);
+            }
+            else
+            {
+                var finalJson = JsonSerializer.Serialize(finalChunk);
 
-            var message = new Message(Encoding.UTF8.GetBytes(finalCompressed));
-            messages.Add(message);
+                var message = new Message(Encoding.UTF8.GetBytes(finalJson));
+                messages.Add(message);
+            }
 
             index += bestFit;
         }

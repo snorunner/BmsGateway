@@ -1,5 +1,4 @@
 using BmsGateway.App.Options;
-using BmsGateway.App.Workers;
 using BmsGateway.Storage.Telemetry;
 using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Clients;

@@ -13,13 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Base64-encoded, ztsd-compressed payload size reduction option
 - Dynamic and configurable request failure ratios to circuit break BMS connections
 - Duplicated IP filtering
+- Azure IoT device is now stateless compatible
+- HttpTransports are now stateless compatible
 
 ### Changed
 - Retries are now handled by native HttpClientFactory and Polly
 - Circuit breaking is now handled by native HttpClientFactory and Polly
-- appsettings.json configuration arguments
+- appsettings.json configuration arguments overhauled
 - Retry behavior when attempting a particular request
 - Retries now have exponential backoff enabled
+- Retries now have jitter enabled
 
 ### Removed
 - Blazor WebServer and associated WebUI componentry
@@ -27,11 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Disabled experimental "list" command from Danfoss
 
 ### To-Do
-- Add configurable UseCompression option
 - Exit codes
 - Re-enable health telemetry via OpenTelemetry
-- Add one-offs
 - errordescription column order/headers
+- Add one-offs
 - E008 -> warning
 - add feature for warnings in addition to errors
 

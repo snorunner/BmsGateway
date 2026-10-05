@@ -50,7 +50,8 @@ public class CloudEdgeDeviceFactory
 
         return new AzureIotDevice(
             deviceProvisioningService: deviceProvisioningService,
-            logger: _loggerFactory.CreateLogger<AzureIotDevice>());
+            logger: _loggerFactory.CreateLogger<AzureIotDevice>(),
+            useCompression: _azureOptions.UseZstdBase64Compression);
     }
 
     public static ICloudEdgeDevice CreateVoid()
