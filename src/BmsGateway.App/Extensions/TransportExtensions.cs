@@ -49,7 +49,7 @@ public static class TransportExtensions
                 AutomaticDecompression = DecompressionMethods.All,
                 MaxConnectionsPerServer = 1
             }) // TODO: cancellation?
-            .AddResilienceHandler($"Pipeline", (ResiliencePipelineBuilder<HttpResponseMessage> builder, ResilienceHandlerContext context) =>
+            .AddResilienceHandler("Pipeline", (builder, context) =>
             {
                 var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();
                 var logger = loggerFactory.CreateLogger($"BmsGateway.Resilience.{ep.Ip}");

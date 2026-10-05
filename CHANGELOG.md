@@ -23,13 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Removed
 - Blazor WebServer and associated WebUI componentry
 - Informational SQL logs from EntityFrameworkCore
+- Disabled experimental "list" command from Danfoss
 
 ### To-Do
+- Determine use and exact function of "list" command
+- Add configurable UseCompression option
+- Exit codes
 - OpenTelemetry
 - Re-enable health telemetry
-- Re-enable Danfoss
 - Re-enable E3
 - Add one-offs
+- Gzip suffix for '-base64' on device id when compression parameter is set to true (Not doing this)
+- errordescription column order/headers
+- check if multiple devices types can work at once on a single driver instance
+- E008 -> warning
+- add feature for warnings in addition to errors
 
 ### Gemini Summary
 1. Project Overview

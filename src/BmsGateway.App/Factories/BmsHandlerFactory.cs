@@ -49,25 +49,22 @@ public sealed class BmsHandlerFactory
                 breakDelay: _communicationOptions.CircuitBreakDurationSeconds,
                 logger: _loggerFactory.CreateLogger<HttpTransport>());
 
-            switch (entry.BmsType)
+            bmsClient = entry.BmsType switch
             {
-                case BmsType.Danfoss:
-                    throw new NotImplementedException($"Bms type {entry.BmsType} is not supported.");
-                case BmsType.EmersonE2:
-                    bmsClient = new E2DeviceClient(
-                        transport: transport,
-                        deviceIp: entry.Ip,
-                        dbReader: _dbReader);
-                    break;
-                case BmsType.EmersonE3:
-                    throw new NotImplementedException($"Bms type {entry.BmsType} is not supported.");
-                case BmsType.VeederRoot:
-                    throw new NotImplementedException($"Bms type {entry.BmsType} is not supported.");
-                case BmsType.Mock:
-                    throw new NotImplementedException($"Bms type {entry.BmsType} is not supported.");
-                default:
-                    throw new NotImplementedException($"Bms type {entry.BmsType} is not supported.");
-            }
+                BmsType.Danfoss => new DanfossDeviceClient(
+                                        transport: transport,
+                                        deviceIp: entry.Ip,
+                                        dbReader: _dbReader),
+                BmsType.EmersonE2 => new E2DeviceClient(
+                                        transport: transport,
+                                        deviceIp: entry.Ip,
+                                        dbReader: _dbReader),
+                BmsType.EmersonE3 => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
+                BmsType.VeederRoot => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
+                BmsType.Mock => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
+                _ => throw new NotImplementedException($"Bms type {entry.BmsType} is not supported."),
+            };
+
             handlers.Add(
                 new BmsHandler(
                     deviceIp: entry.Ip,

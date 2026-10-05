@@ -16,9 +16,9 @@ public class Worker(
         // Make sure "127.0.0.1" or a test name is registered via AddTransports() in Program.cs
         var testTransport = new HttpTransport(
             clientFactory,
+            httpClientName: "127.0.0.1",
             requestDelay: 5,
             breakDelay: 5,
-            httpClientName: "127.0.0.1",
             logger: null);
 
         await testTransport.StartAsync(stoppingToken);
