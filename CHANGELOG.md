@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Azure IoT device is now stateless compatible
 - HttpTransports are now stateless compatible
 - Health telemetry now piggybacks on iot send events, reducing message calls and billing
+- Health telemetry now hooks to pipelines via OpenTelemetry
 - Configuration for background services to stop host in the event of a rogue error
 
 ### Changed
@@ -28,10 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Ensuring database now wrapped under exit code logic
 
 ### Removed
-- Blazor WebServer and associated WebUI componentry
+- Blazor WebServer and associated web componentry
 - Informational SQL logs from EntityFrameworkCore
 - Disabled experimental "list" command from Danfoss
-- Health telemetry interval
+- Health telemetry interval (obsolete due to new piggyback logic)
+- Manual lock
 
 ### To-Do
 - errordescription column order/headers

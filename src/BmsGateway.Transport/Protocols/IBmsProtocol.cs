@@ -12,4 +12,4 @@ public interface IBmsProtocol
     Task<JsonNode?> ParseResponseAsync(TransportResult<HttpResponseMessage> response, CancellationToken cancellationToken);
 }
 
-//TODO: Delete this class?
+//TODO: Delete this interface?
