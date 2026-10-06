@@ -4,8 +4,7 @@ public enum TransportState
 {
     Created,
     Ready,
+    Degraded,
     Sending,
-    Stopped,
-    Paused,
-    Faulted
+    Stopped
 }

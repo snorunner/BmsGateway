@@ -27,5 +27,9 @@ packages/
 *.tmp
 *.temp
 
+# Data
+Data/
+
 # Development
 appsettings.Development.json
+DevelopmentKeys/

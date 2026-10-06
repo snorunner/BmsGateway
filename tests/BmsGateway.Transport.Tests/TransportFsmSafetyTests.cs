@@ -3,6 +3,7 @@
 // using System.Threading.Tasks;
 // using BmsGateway.Transport.Http;
 // using Xunit;
+// using FsCheck;
 
 // public class TransportFsmSafetyTests
 // {

@@ -26,4 +26,7 @@ public sealed class AzureOptions
 
     [Required]
     public string CertificateSubject { get; set; } = "my-certificate-subject";
+
+    [Required]
+    public bool UseZstdBase64Compression { get; set; } = true;
 }
