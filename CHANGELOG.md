@@ -36,10 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Manual lock
 
 ### To-Do
-- errordescription column order/headers
-- Add one-offs
-- E008 -> warning
-- add feature for warnings in addition to errors
+- Add error codes
 
 ### Future
 - Add VFD information from Danfoss

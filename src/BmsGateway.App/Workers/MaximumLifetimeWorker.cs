@@ -36,7 +36,7 @@ public sealed class MaximumLifetimeWorker(
         }
 
         _logger.LogWarning(
-            "Maximum runtime threshold of {Hours} hours reached. Triggering graceful application shutdown.", 
+            "Maximum runtime threshold of {Hours} hours reached. Triggering graceful application shutdown.",
             maxRuntimeHours);
 
         // Signals the generic host to stop background services and exit cleanly

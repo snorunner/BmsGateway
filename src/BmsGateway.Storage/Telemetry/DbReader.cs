@@ -70,7 +70,6 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory)
             return;
 
         // Convert TelemetryRecord -> TelemetrySnapshotRecord
-        // TODO optimize this
         var snapshotRows = changed.ConvertAll(static x => new TelemetrySnapshotRecord
         {
             Ip = x.Ip,
