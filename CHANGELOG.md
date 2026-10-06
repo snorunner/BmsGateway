@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Azure IoT device is now stateless compatible
 - HttpTransports are now stateless compatible
 - Health telemetry now piggybacks on iot send events, reducing message calls and billing
+- Configuration for background services to stop host in the event of a rogue error
 
 ### Changed
 - Retries are now handled by native HttpClientFactory and Polly
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Retry behavior when attempting a particular request
 - Retries now have exponential backoff enabled
 - Retries now have jitter enabled
+- Ensuring database now wrapped under exit code logic
 
 ### Removed
 - Blazor WebServer and associated WebUI componentry
@@ -32,7 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Health telemetry interval
 
 ### To-Do
-- Exit codes
 - errordescription column order/headers
 - Add one-offs
 - E008 -> warning
