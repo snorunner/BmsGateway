@@ -108,19 +108,19 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                     await _deviceClient!.SendEventAsync(msg, ct);
                     await Task.Delay(TimeSpan.FromMilliseconds(800), ct);
 
-                    _logger.LogInformation("Message sent to Azure IotHub successfully. Size (bytes): {Size}", msg.GetBytes());
+                    _logger.LogInformation("Message sent to Azure IotHub successfully.");
                     _stateMachine.Fire(IotTrigger.Success);
                 }
                 catch (IotHubException e)
                 {
-                    _logger.LogWarning(e, "Azure IoT device failed to send due to an IotHubException. Cooling down...");
+                    _logger.LogWarning(e, "Azure IoT device failed to send due to an IotHubException. Cooling down. for 3 minutes..");
                     _stateMachine.Fire(IotTrigger.Fault);
                     await Task.Delay(TimeSpan.FromSeconds(180), ct);
                     break;
                 }
                 catch (Exception e)
                 {
-                    _logger.LogError(e, "Unexpected error while sending to Azure.");
+                    _logger.LogError(e, "Unexpected error while sending to Azure. Cooling down for 3 minutes...");
                     _stateMachine.Fire(IotTrigger.Fault);
                     await Task.Delay(TimeSpan.FromSeconds(180), ct);
                     break;
