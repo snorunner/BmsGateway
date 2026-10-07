@@ -70,8 +70,8 @@ public sealed class TelemetryWorker(
 
                     if (dataToSend.Count == 0)
                     {
-                        _logger.LogInformation("No changes detected in delta. Skipping cloud dispatch.");
-                        continue;
+                        _logger.LogInformation("No changes detected in delta. Health telemetry only will be sent.");
+                        dataToSend = [];
                     }
                 }
 

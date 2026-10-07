@@ -1,0 +1,11 @@
+{
+    "E001 - Appsettings missing": {
+        "Resolution": "Check appsettings.json file existence",
+        "ManagerMessage": "Configuration file is missing."
+    },
+    "E004 - Exception for unavailability of valid certificate": {
+        "Resolution": "Install a valid certificate in the store",
+        "some other field": "zip baz",
+        "ManagerMessage": "No certificate found"
+    }
+}

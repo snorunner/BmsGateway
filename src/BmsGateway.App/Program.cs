@@ -1,3 +1,4 @@
+using BmsGateway.App;
 using BmsGateway.App.Extensions;
 using BmsGateway.App.Factories;
 using BmsGateway.App.Workers;
@@ -36,7 +37,26 @@ try
     await host.RunAsync();
     return 0;
 }
-catch (Exception)
+catch (Exception ex)
 {
+    string errorKey = ex.Message switch
+    {
+        var msg when msg.Contains("certificate", StringComparison.OrdinalIgnoreCase)
+            => "E004 - Exception for unavailability of valid certificate",
+        var msg when msg.Contains("appsettings", StringComparison.OrdinalIgnoreCase)
+            => "E001 - Appsettings missing",
+        var msg when msg.Contains("IoTHub", StringComparison.OrdinalIgnoreCase)
+            => "E005 - Unable to connect to IoTHub from the start",
+        _ => "E003 - Unavailability of driver components"
+    };
+
+    try
+    {
+        ErrorDumpUtility.DumpErrorContext(errorKey);
+    }
+    catch (Exception dumpEx)
+    {
+        Console.WriteLine($"Failed to write error dump: {dumpEx.Message}");
+    }
     return 1;
 }
