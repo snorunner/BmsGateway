@@ -6,6 +6,24 @@ namespace BmsGateway.App;
 public static class ErrorDumpUtility
 {
     /// <summary>
+    /// Removes all files in the /Error folder.
+    /// </summary>
+    public static void RemoveError()
+    {
+        string rootDir = AppContext.BaseDirectory;
+        string targetDirectory = Path.Combine(rootDir, "Error");
+        string targetFilePath = Path.Combine(targetDirectory, "Error.json");
+
+        try
+        {
+            File.Delete(targetFilePath);
+        }
+        catch (Exception)
+        {
+            Console.WriteLine("Couldn't remove error file.");
+        }
+    }
+    /// <summary>
     /// Looks up a specific error key from Description.json
     /// and dumps the result into a specified folder in the application root.
     /// </summary>

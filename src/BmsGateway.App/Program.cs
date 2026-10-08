@@ -33,6 +33,7 @@ var host = builder.Build();
 
 try
 {
+    ErrorDumpUtility.RemoveError();
     host.Services.EnsureAppDatabaseCreated();
     await host.RunAsync();
     return 0;
