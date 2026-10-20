@@ -31,6 +31,7 @@ public sealed class TelemetryWorker(
         // Optional initial delay to disjoint and let BMS handlers boot up and populate some data first
         try
         {
+            ErrorDumpUtility.RemoveHealth();
             await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -105,16 +106,23 @@ public sealed class TelemetryWorker(
                     dataToSend.Add(healthEntry);
                 }
 
-                // Dump information
-                int working = total - down;
-                JsonObject healthContext = new()
+                if (down == total)
                 {
-                    ["Working"] = working,
-                    ["Configured"] = total,
-                    ["Down"] = down,
-                    ["DownList"] = downList
-                };
-                ErrorDumpUtility.DumpHealthContext(healthContext);
+                    // Dump information
+                    int working = total - down;
+                    JsonObject healthContext = new()
+                    {
+                        ["Working"] = working,
+                        ["Configured"] = total,
+                        ["Down"] = down,
+                        ["DownList"] = downList
+                    };
+                    ErrorDumpUtility.DumpHealthContext(healthContext);
+                }
+                else
+                {
+                    ErrorDumpUtility.RemoveHealth();
+                }
 
                 await _iotDevice.SendAsync(dataToSend, stoppingToken);
 

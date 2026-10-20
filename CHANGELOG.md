@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-10-20
+
+### Changed
+- `health.json` only dumps when down == total.
+
+### Future
+- Add VFD information from Danfoss.
+- Verify/add modbus lighting data from Danfoss.
+- Determine use and exact function of "list" command.
+
 ## [2.2.0] - 2026-10-19
 
 ### Added

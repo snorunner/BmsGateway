@@ -86,4 +86,24 @@ public static class ErrorDumpUtility
 
         File.WriteAllText(targetFilePath, finalJson);
     }
+
+    /// <summary>
+    /// Removes all files in the /Health folder.
+    /// </summary>
+    public static void RemoveHealth()
+    {
+        string rootDir = AppContext.BaseDirectory;
+        string targetDirectory = Path.Combine(rootDir, "Health");
+        string targetFilePath = Path.Combine(targetDirectory, "health.json");
+
+        try
+        {
+            File.Delete(targetFilePath);
+            Directory.Delete(targetDirectory);
+        }
+        catch (Exception)
+        {
+            Console.WriteLine("Couldn't remove health file and/or health folder.");
+        }
+    }
 }
