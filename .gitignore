@@ -29,6 +29,8 @@ packages/
 
 # Data
 Data/
+Error/
+Health/
 
 # Development
 appsettings.Development.json

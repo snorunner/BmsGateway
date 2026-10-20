@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using BmsGateway.App.Options;
 using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Storage.Telemetry;
+using Microsoft.Azure.Amqp.Framing;
 using Microsoft.Extensions.Options;
 
 namespace BmsGateway.App.Workers;
@@ -75,6 +76,11 @@ public sealed class TelemetryWorker(
                     }
                 }
 
+                // Gather dump data
+                int total = _healthIps.Count;
+                int down = 0;
+                JsonArray downList = [];
+
                 foreach (var ip in _healthIps)
                 {
                     JsonObject healthEntry = new()
@@ -87,11 +93,28 @@ public sealed class TelemetryWorker(
                     if (healthEntry["Data"] is JsonObject data)
                     {
                         data["Version"] = AppInfo.GetAppVersion();
+
+                        // Count dump data
+                        if (data["Status"]?.GetValue<string>() != "Healthy")
+                        {
+                            down++;
+                            downList.Add(ip);
+                        }
                     }
 
                     dataToSend.Add(healthEntry);
                 }
 
+                // Dump information
+                int working = total - down;
+                JsonObject healthContext = new()
+                {
+                    ["Working"] = working,
+                    ["Configured"] = total,
+                    ["Down"] = down,
+                    ["DownList"] = downList
+                };
+                ErrorDumpUtility.DumpHealthContext(healthContext);
 
                 await _iotDevice.SendAsync(dataToSend, stoppingToken);
 
@@ -101,11 +124,11 @@ public sealed class TelemetryWorker(
                     _lastFullFrameTime = DateTime.UtcNow;
                 }
 
-                // Periodic database cleanup
+                // Periodic database cleanup - Disabled for now
                 if (DateTime.UtcNow - _lastDbCleanTime >= TimeSpan.FromDays(3))
                 {
-                    _logger.LogInformation("Performing scheduled database cleanup.");
-                    await _dbReader.CleanDbAsync(stoppingToken);
+                    _logger.LogInformation("Skipping scheduled database cleanup.");
+                    // await _dbReader.CleanDbAsync(stoppingToken);
                     _lastDbCleanTime = DateTime.UtcNow;
                 }
             }

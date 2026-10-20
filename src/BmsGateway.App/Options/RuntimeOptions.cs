@@ -9,6 +9,8 @@ public class RuntimeOptions
     public bool UseMaximumRuntime { get; set; } = false;
 
     [Range(0, int.MaxValue)]
-    public int MaxRuntimeHours { get; set; } = 100;
+    public int MaxRuntimeHours { get; set; } = 1;
 
+    [Required]
+    public List<int> NextShutdownDay { get; set; } = [28];
 }

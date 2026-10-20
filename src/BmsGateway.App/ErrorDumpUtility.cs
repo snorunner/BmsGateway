@@ -17,10 +17,11 @@ public static class ErrorDumpUtility
         try
         {
             File.Delete(targetFilePath);
+            Directory.Delete(targetDirectory);
         }
         catch (Exception)
         {
-            Console.WriteLine("Couldn't remove error file.");
+            Console.WriteLine("Couldn't remove error file and/or error folder.");
         }
     }
     /// <summary>
@@ -68,6 +69,20 @@ public static class ErrorDumpUtility
         // 5. Serialize with indentation and write to file
         var serializeOptions = new JsonSerializerOptions { WriteIndented = true };
         string finalJson = outputObj.ToJsonString(serializeOptions);
+
+        File.WriteAllText(targetFilePath, finalJson);
+    }
+
+    public static void DumpHealthContext(JsonNode healthNode)
+    {
+        string rootDir = AppContext.BaseDirectory;
+        string targetDirectory = Path.Combine(rootDir, "Health");
+        string targetFilePath = Path.Combine(targetDirectory, "health.json");
+
+        Directory.CreateDirectory(targetDirectory);
+
+        var serializeOptions = new JsonSerializerOptions { WriteIndented = true };
+        string finalJson = healthNode.ToJsonString(serializeOptions);
 
         File.WriteAllText(targetFilePath, finalJson);
     }

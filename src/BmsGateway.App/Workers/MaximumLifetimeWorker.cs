@@ -1,3 +1,47 @@
+// using Microsoft.Extensions.Options;
+// using BmsGateway.App.Options;
+
+// namespace BmsGateway.App.Workers;
+
+// public sealed class MaximumLifetimeWorker(
+//     IHostApplicationLifetime hostLifetime,
+//     IOptions<RuntimeOptions> options,
+//     ILogger<MaximumLifetimeWorker> logger) : BackgroundService
+// {
+//     private readonly IHostApplicationLifetime _hostLifetime = hostLifetime;
+//     private readonly RuntimeOptions _options = options.Value;
+//     private readonly ILogger<MaximumLifetimeWorker> _logger = logger;
+
+//     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+//     {
+//         bool useMaxRuntime = _options.UseMaximumRuntime;
+//         int maxRuntimeHours = _options.MaxRuntimeHours;
+
+//         if (useMaxRuntime && maxRuntimeHours > 0)
+//         {
+//             _logger.LogWarning(
+//             "Maximum runtime safety net enabled. Program is scheduled to shutdown gracefully in {Hours} hours.",
+//             maxRuntimeHours);
+
+//             try
+//             {
+//                 await Task.Delay(TimeSpan.FromHours(maxRuntimeHours), stoppingToken);
+//             }
+//             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+//             {
+//                 return;
+//             }
+
+//             _logger.LogWarning(
+//                 "Maximum runtime threshold of {Hours} hours reached. Triggering graceful application shutdown.",
+//                 maxRuntimeHours);
+
+//             _hostLifetime.StopApplication();
+//         }
+//     }
+// }
+
+
 using Microsoft.Extensions.Options;
 using BmsGateway.App.Options;
 
@@ -6,29 +50,54 @@ namespace BmsGateway.App.Workers;
 public sealed class MaximumLifetimeWorker(
     IHostApplicationLifetime hostLifetime,
     IOptions<RuntimeOptions> options,
-    ILogger<MaximumLifetimeWorker> logger) : BackgroundService
+    ILogger<MaximumLifetimeWorker> logger,
+    TimeProvider? timeProvider = null) : BackgroundService
 {
     private readonly IHostApplicationLifetime _hostLifetime = hostLifetime;
     private readonly RuntimeOptions _options = options.Value;
     private readonly ILogger<MaximumLifetimeWorker> _logger = logger;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        bool useMaxRuntime = _options.UseMaximumRuntime;
-        int maxRuntimeHours = _options.MaxRuntimeHours;
-
-        if (!useMaxRuntime || maxRuntimeHours <= 0)
+        if (!_options.UseMaximumRuntime)
         {
             return;
         }
 
+        // 1. Validate list and find the next target shutdown date/time (UTC 00:00:00.100)
+        var shutdownDays = _options.NextShutdownDay ?? [];
+        if (shutdownDays.Count == 0)
+        {
+            _logger.LogInformation("Maximum runtime is enabled, but NextShutdownDay list is empty. Skipping scheduled shutdown.");
+            return;
+        }
+
+        // Enforce max 28 constraint dynamically just in case validation wasn't triggered
+        if (shutdownDays.Any(d => d < 1 || d > 28))
+        {
+            _logger.LogError("NextShutdownDay contains values outside the valid range of 1 to 28.");
+            return;
+        }
+
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var targetDateTime = CalculateNextShutdownDateTime(nowUtc, shutdownDays);
+
+        var delay = targetDateTime - nowUtc;
+        if (delay <= TimeSpan.Zero)
+        {
+            _logger.LogWarning("Calculated shutdown time is in the past or invalid. Skipping shutdown.");
+            return;
+        }
+
         _logger.LogWarning(
-            "Maximum runtime safety net enabled. Program is scheduled to shutdown gracefully in {Hours} hours.",
-            maxRuntimeHours);
+            "Maximum runtime safety net enabled. Program is scheduled to shutdown gracefully at {TargetTime} UTC.",
+            targetDateTime);
 
         try
         {
-            await Task.Delay(TimeSpan.FromHours(maxRuntimeHours), stoppingToken);
+            // Use the TimeProvider-aware delay or Task.Delay with the calculated timespan
+            await Task.Delay(delay, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -36,10 +105,42 @@ public sealed class MaximumLifetimeWorker(
         }
 
         _logger.LogWarning(
-            "Maximum runtime threshold of {Hours} hours reached. Triggering graceful application shutdown.",
-            maxRuntimeHours);
+            "Maximum runtime threshold reached at {TargetTime} UTC. Triggering graceful application shutdown.",
+            targetDateTime);
 
-        // Signals the generic host to stop background services and exit cleanly
         _hostLifetime.StopApplication();
+    }
+
+    internal static DateTime CalculateNextShutdownDateTime(DateTime currentUtc, List<int> shutdownDays)
+    {
+        // Sort the days to find the next chronological one in the month
+        var sortedDays = shutdownDays.Where(d => d >= 1 && d <= 28).Distinct().OrderBy(d => d).ToList();
+        if (sortedDays.Count == 0)
+        {
+            throw new InvalidOperationException("No valid shutdown days between 1 and 28 provided.");
+        }
+
+        int currentDay = currentUtc.Day;
+
+        // Find the first day in the list strictly greater than today's day
+        int? nextDay = sortedDays.FirstOrDefault(d => d > currentDay);
+
+        int targetYear = currentUtc.Year;
+        int targetMonth = currentUtc.Month;
+
+        if (nextDay == null)
+        {
+            // If no day is greater than today, roll over to the first valid day of the next month
+            nextDay = sortedDays[0];
+            targetMonth++;
+            if (targetMonth > 12)
+            {
+                targetMonth = 1;
+                targetYear++;
+            }
+        }
+
+        // Target time: UTC 00:00:00.100
+        return new DateTime(targetYear, targetMonth, nextDay.Value, 0, 0, 0, 100, DateTimeKind.Utc);
     }
 }

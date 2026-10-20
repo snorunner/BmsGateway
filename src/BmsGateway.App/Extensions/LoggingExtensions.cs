@@ -37,7 +37,7 @@ public static class LoggingExtensions
                 path: loggingOptions.FilePath,
                 outputTemplate: "{Timestamp:yyy-MM-dd HH:mm:ss.fff zzz} " +
                     "[{Level:u3}] [{SourceContext}] " +
-                    "{Message:lj}{NewLine}",
+                    "{Message:lj}{NewLine}{Exception}",
                 fileSizeLimitBytes: loggingOptions.FileSizeLimitBytes,
                 rollingInterval: RollingInterval.Day,
                 rollOnFileSizeLimit: true,
