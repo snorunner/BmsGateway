@@ -70,6 +70,12 @@ public sealed class MaximumLifetimeWorker(
         if (shutdownDays.Count == 0)
         {
             _logger.LogInformation("Maximum runtime is enabled, but NextShutdownDay list is empty. Skipping scheduled shutdown.");
+            if (_options.MaxRuntimeHours > 0)
+            {
+                await Task.Delay(TimeSpan.FromHours(_options.MaxRuntimeHours));
+                _hostLifetime.StopApplication();
+                throw new InvalidProgramException();
+            }
             return;
         }
 
