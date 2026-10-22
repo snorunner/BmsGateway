@@ -5,25 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.2] - 2026-10-22
+
+### Added
+- Logging when maximum runtime is enabled, but date is not provided.
+
+### Changed
+- E2.GetMultiExpandedStatusAsync now chunks in batches of 35 properties to avoid over-packing of request payloads when large reads are required.
+
+### Fixed
+- Updated System.Security.Cryptography.Pkcs 9.0.11 to 9.0.21 to patch several moderate to severe vulnerabilities.
+- Issue where default arguments in shutdown day would overwrite blank settings.
+
+### Future
+- Add VFD information from Danfoss.
+- Verify/add modbus lighting data from Danfoss.
+- Determine use and exact function of "list" command.
+- Dynamic backoff using Emerson E2 alarm data to avoid overloading.
+
 ## [2.3.1] - 2026-10-21
 
 ### Fixed
 - Issue where Shutdown day would always overwrite runtime hours.
 
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.
-
 ## [2.3.0] - 2026-10-20
 
 ### Changed
 - `health.json` only dumps when down == total.
-
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.
 
 ## [2.2.0] - 2026-10-19
 
@@ -34,11 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - Error file remove function will now also remove the Error/ folder.
 
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.
-
 ## [2.1.2] - 2026-10-08
 
 ### Added
@@ -47,20 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - Error files now removed on startup, if they exist.
 
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.
-
 ## [2.1.1] - 2026-10-06
 
 ### Added
 - Error files.
-
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.
 
 ## [2.0.0] - 2026-10-05
 
@@ -94,8 +87,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### To-Do
 - Add error codes.
-
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.

@@ -31,7 +31,7 @@ public static class LoggingExtensions
             .WriteTo.Console(
                 outputTemplate: "{Timestamp:yyy-MM-dd HH:mm:ss.fff zzz} " +
                     "[{Level:u3}] [{SourceContext}] " +
-                    "{Message:lj}{NewLine}"
+                    "{Message:lj}{NewLine}{Exception}"
             )
             .WriteTo.File(
                 path: loggingOptions.FilePath,

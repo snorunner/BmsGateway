@@ -72,7 +72,8 @@ public sealed class MaximumLifetimeWorker(
             _logger.LogInformation("Maximum runtime is enabled, but NextShutdownDay list is empty. Skipping scheduled shutdown.");
             if (_options.MaxRuntimeHours > 0)
             {
-                await Task.Delay(TimeSpan.FromHours(_options.MaxRuntimeHours));
+                _logger.LogWarning("Maximum hours is enabled. Scheduled shutdown in {Hours} hours.", _options.MaxRuntimeHours);
+                await Task.Delay(TimeSpan.FromHours(_options.MaxRuntimeHours), stoppingToken);
                 _hostLifetime.StopApplication();
                 throw new InvalidProgramException();
             }
@@ -118,35 +119,37 @@ public sealed class MaximumLifetimeWorker(
     }
 
     internal static DateTime CalculateNextShutdownDateTime(DateTime currentUtc, List<int> shutdownDays)
+{
+    var sortedDays = shutdownDays.Where(d => d >= 1 && d <= 28).Distinct().OrderBy(d => d).ToList();
+    if (sortedDays.Count == 0)
     {
-        // Sort the days to find the next chronological one in the month
-        var sortedDays = shutdownDays.Where(d => d >= 1 && d <= 28).Distinct().OrderBy(d => d).ToList();
-        if (sortedDays.Count == 0)
+        throw new InvalidOperationException("No valid shutdown days between 1 and 28 provided.");
+    }
+
+    int targetYear = currentUtc.Year;
+    int targetMonth = currentUtc.Month;
+
+    // Search forward month by month for the next valid future shutdown timestamp
+    for (int i = 0; i < 24; i++)
+    {
+        foreach (var day in sortedDays)
         {
-            throw new InvalidOperationException("No valid shutdown days between 1 and 28 provided.");
-        }
-
-        int currentDay = currentUtc.Day;
-
-        // Find the first day in the list strictly greater than today's day
-        int? nextDay = sortedDays.FirstOrDefault(d => d > currentDay);
-
-        int targetYear = currentUtc.Year;
-        int targetMonth = currentUtc.Month;
-
-        if (nextDay == null)
-        {
-            // If no day is greater than today, roll over to the first valid day of the next month
-            nextDay = sortedDays[0];
-            targetMonth++;
-            if (targetMonth > 12)
+            var candidate = new DateTime(targetYear, targetMonth, day, 0, 0, 0, 100, DateTimeKind.Utc);
+            if (candidate > currentUtc)
             {
-                targetMonth = 1;
-                targetYear++;
+                return candidate;
             }
         }
 
-        // Target time: UTC 00:00:00.100
-        return new DateTime(targetYear, targetMonth, nextDay.Value, 0, 0, 0, 100, DateTimeKind.Utc);
+        // Move to the next month
+        targetMonth++;
+        if (targetMonth > 12)
+        {
+            targetMonth = 1;
+            targetYear++;
+        }
     }
+
+    throw new InvalidOperationException("Could not find a valid future shutdown date within the search window.");
+}
 }

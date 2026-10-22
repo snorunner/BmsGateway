@@ -12,5 +12,5 @@ public class RuntimeOptions
     public int MaxRuntimeHours { get; set; } = 1;
 
     [Required]
-    public List<int> NextShutdownDay { get; set; } = [28];
+    public List<int> NextShutdownDay { get; set; } = [];
 }

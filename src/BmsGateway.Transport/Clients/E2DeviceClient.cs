@@ -3,6 +3,7 @@ using BmsGateway.Storage.Telemetry;
 using BmsGateway.Transport.Http;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Linq;
 using BmsGateway.Transport.Abstractions;
 
 namespace BmsGateway.Transport.Clients;
@@ -132,6 +133,7 @@ public sealed class E2DeviceClient(
         var jsonRows = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "E2.GetCellListAsync", ct);
         var outArr = new JsonArray();
         bool anySuccess = false;
+        const int chunkSize = 35;
 
         foreach (var entry in jsonRows)
         {
@@ -142,56 +144,60 @@ public sealed class E2DeviceClient(
             if (!int.TryParse(cellString, out var cellInt)) continue;
             if (!E2PointCatalog.ByCellType.TryGetValue(cellInt, out var points) || points.Count == 0) continue;
 
-            var paramArray = new JsonArray();
-            foreach (var p in points)
-            {
-                paramArray.Add($"{_controllerName}:{cellName}:{p.Index}");
-            }
-
-            var response = await SendCommandAsync("E2.GetMultiExpandedStatus", [paramArray], ct);
-            if (response is null) continue;
-
-            anySuccess = true;
-            if (response["result"]?["data"] is not JsonArray data) continue;
-
             var pointLookup = points.ToDictionary(p => p.Index, p => p.Name);
 
-            foreach (var item in data)
+            foreach (E2PointDefinition[] pointsChunk in points.Chunk(chunkSize))
             {
-                var prop = item?["prop"]?.GetValue<string>();
-                if (string.IsNullOrEmpty(prop)) continue;
 
-                var lastColon = prop.LastIndexOf(':');
-                if (lastColon < 0 || lastColon >= prop.Length - 1) continue;
-
-                if (int.TryParse(prop[(lastColon + 1)..], out var index) && pointLookup.TryGetValue(index, out var name))
+                var paramArray = new JsonArray();
+                foreach (var p in pointsChunk)
                 {
-                    item!["prop"] = prop[..(lastColon + 1)] + name;
+                    paramArray.Add($"{_controllerName}:{cellName}:{p.Index}");
                 }
-            }
 
-            var flattened = new JsonObject();
-            foreach (var item in data)
-            {
-                var prop = item?["prop"]?.GetValue<string>();
-                if (string.IsNullOrEmpty(prop)) continue;
+                var response = await SendCommandAsync("E2.GetMultiExpandedStatus", [paramArray], ct);
+                if (response is null) continue;
 
-                var lastColon = prop.LastIndexOf(':');
-                if (lastColon < 0 || lastColon >= prop.Length - 1) continue;
+                anySuccess = true;
+                if (response["result"]?["data"] is not JsonArray data) continue;
 
-                var pointName = prop[(lastColon + 1)..];
-                foreach (var kvp in item!.AsObject())
+                foreach (var item in data)
                 {
-                    if (kvp.Key == "prop") continue;
-                    flattened[$"{pointName}__{kvp.Key}"] = kvp.Value?.ToString() ?? "?";
-                }
-            }
+                    var prop = item?["prop"]?.GetValue<string>();
+                    if (string.IsNullOrEmpty(prop)) continue;
 
-            outArr.Add(new JsonObject
-            {
-                ["device_key"] = $"controller{_controllerName}:cell{cellName}",
-                ["data"] = flattened
-            });
+                    var lastColon = prop.LastIndexOf(':');
+                    if (lastColon < 0 || lastColon >= prop.Length - 1) continue;
+
+                    if (int.TryParse(prop[(lastColon + 1)..], out var index) && pointLookup.TryGetValue(index, out var name))
+                    {
+                        item!["prop"] = prop[..(lastColon + 1)] + name;
+                    }
+                }
+
+                var flattened = new JsonObject();
+                foreach (var item in data)
+                {
+                    var prop = item?["prop"]?.GetValue<string>();
+                    if (string.IsNullOrEmpty(prop)) continue;
+
+                    var lastColon = prop.LastIndexOf(':');
+                    if (lastColon < 0 || lastColon >= prop.Length - 1) continue;
+
+                    var pointName = prop[(lastColon + 1)..];
+                    foreach (var kvp in item!.AsObject())
+                    {
+                        if (kvp.Key == "prop") continue;
+                        flattened[$"{pointName}__{kvp.Key}"] = kvp.Value?.ToString() ?? "?";
+                    }
+                }
+
+                outArr.Add(new JsonObject
+                {
+                    ["device_key"] = $"controller{_controllerName}:cell{cellName}",
+                    ["data"] = flattened
+                });
+            }
         }
 
         return anySuccess ? new JsonObject { ["data"] = outArr } : null;

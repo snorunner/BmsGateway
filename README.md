@@ -1,77 +1,168 @@
-# Title
+# BmsGateway
+
+![Version](https://img.shields.io/badge/version-2.3.0-green)
+![License](https://img.shields.io/badge/license-MIT-blue?style=flat)
+![Cloud](https://img.shields.io/badge/Azure-IoT_Hub-0089D6?style=flat&logo=microsoftazure&logoColor=white)
+![.NET Version](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat&logo=.net&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat&logo=windows&logoColor=white)
 
 ## Description
+The BMS Gateway is a .NET 10 edge application designed to run on virtual machines deployed inside commercial facilities. Its primary mission is to:
 
-Your content here...
-### Gemini Summary
-1. Project Overview
+- Poll local Building Management System (BMS) hardware devices (such as Emerson E2 controllers) over local networks.
 
-The BMS Gateway is a high-performance, resilient .NET 8 edge application designed to run on gateways deployed inside commercial facilities. Its primary mission is to:
+- Persist raw telemetry locally into an SQLite database via high-performance bulk operations.
 
-    Poll local Building Management System (BMS) hardware devices (such as Emerson E2 controllers) over local networks.
+- Sync data intelligently to the cloud (Azure IoT Hub), dynamically balancing bandwidth through delta compression and periodic full snapshots.
 
-    Persist raw telemetry locally into an SQLite database via high-performance bulk operations.
+- Resist network disruptions via robust background supervision, thread safety, and state-machine-managed cloud connectivity.
 
-    Sync data intelligently to the cloud (Azure IoT Hub), dynamically balancing bandwidth through delta compression and periodic full snapshots.
+The application achieves this via individually-managed connections to BMS endpoints with automatic back-off logic and retry policies. It sends telemetry to the configured Azure IoT device in Azure IoT Hub on a set 2-minute schedule while leveraging features like change-of-value tracking and Zstandard compression to keep telemetry costs to a minimum.
 
-    Resist network disruptions via robust background supervision, thread safety, and state-machine-managed cloud connectivity.
+## Appsettings
 
-2. Core Architectural Components & What We Built
-A. The Transport & Polling Pipeline (BmsHandler & IBmsClient)
+### Logger
+- MinimumLevel `string`: The minimum level to allow into the logs. Options are:
+    - `Debug`
+    - `Information`
+    - `Warning` (recommended for long-term deployment)
+    - `Error`
+- FilePath `string`: The path where logs will be saved.
+- FileSizeLimitBytes `int`: The maximum size of a log file in bytes.
+    - Minimum: 1
+    - Maximum: 9,223,372,036,854,775,807
+- RetainedFileCountLimit `int`: Number of files to keep (rolls on day).
+    - Minimum: 1
+    - Maximum: 2,147,483,647
 
-    The Actor/Mailbox Pattern: Each device IP gets its own dedicated BmsHandler. It utilizes a decoupled producer-consumer model using .NET Channels (Channel<ClientCommand>).
+### Azure
+- TenantId `string`: The Azure tenant ID.
+- ClientId `string`: The Azure client ID.
+- DeviceId `string`: The name the edge device will provision as in Azure IoT Hub.
+- ScopeId `string`: The Azure scope ID.
+- SecretName `string`: The Azure KeyVault secret (the Device Provisioning Service enrollment group key)
+- VaultName `string`: The Azure KeyVault name.
+- CertificateSubject `string`: The x509 pfx certificate subject name.
+- UseZstdBase64Compression `bool`: When true, telemetry is sent as base-64-encoded, zstandard-compressed strings.
 
-    Producer (RunPollerProducerAsync): Periodically calls the BMS client's polling sequence if the queue is empty, pushing commands into the channel safely tracked by an atomic counter (_queuedCount).
+### Communication
+- KeepAlive `bool`: HTTP keep-alive policy (recommend `false`).
+- RequestDelaySeconds `int`: Number of seconds between HTTP requests, on an IP. 
+    - Minimum: 1
+    - Maximum: 2,147,483,647
+- RequestRetryCount `int`: Number of retries for a given request before moving on.
+    - Minimum: 1
+    - Maximum: 2,147,483,647
+- RequestTimeoutSeconds `int`: Timeout for HTTP requests.
+    - Minimum: 1
+    - Maximum: 2,147,483,647
+- PauseFailureRatio `double`: The failure:success ratio at which an IP will be paused to allow recovery time. Lower values increase sensitivity.
+    - Minimum: 0.01
+    - Maximum: 1.00 (will never pause)
+- CircuitBreakDurationSeconds `int`: The number of seconds to pause polling on an IP after reaching the specified failure ratio.
+    - Minimum: 1
+    - Maximum: 2,147,483,647
 
-    Consumer (RunConsumerAsync & ExecutePollStepAsync): Sequentially executes commands, extracts raw JSON nodes, flattens them into key-value telemetry records, and uses EFCore.BulkExtensions for high-speed batch inserts.
+### Bms
+- Entries `JsonArray`: BMS type and IP defintions:
+    - IP `string`: A valid IPv4 IP without a port.
+    - BmsType `string`: The BmsType. Must be one of:
+        - `EmersonE2`
+        - `EmersonE3`
+        - `Danfoss`
 
-B. The Supervision Layer (BmsSupervisor)
+### Runtime
+- UseMaximumRuntime `bool`: When false, ignores all other features in this section.
+- MaxRuntimeHours `int`: The maximum amount of time the program is allowed to run before shutting down.
+    - Minimum: 0 (will ignore this setting)
+    - Maximum: 2,147,483,647
+- NextShutdownDay `unique` `Array<int>`: The next day of month the driver will shut down on (UTC).
+    - Minimum: 1
+    - Maximum: 28
 
-    Implements a hosted BackgroundService that reads device configurations at startup.
-
-    Dynamically instantiates and supervises individual BmsHandler workers, providing a unified registry and managing graceful shutdown sequences across the entire cluster.
-
-C. The Storage & Delta Engine (DbReader)
-
-    Acts as the local caching layer. It tracks changes over time so the application only sends bandwidth-heavy full frames once an hour (GetHotRowsAsJsonAsync), relying on compressed incremental diffs (GetDeltaAsync) for regular intervals.
-
-    Features automated snapshot replacement (ReplaceSnapshotAsync) and scheduled database pruning (CleanDbAsync).
-
-D. The Cloud Edge Pipeline (AzureIotDevice)
-
-    State Machine Protection: Utilizes the Stateless library combined with SemaphoreSlim thread synchronization to govern connection states (Created -> Disconnected -> Ready -> Sending).
-
-    Zstd + Base64 Compression Engine: Runs a binary search chunking algorithm to bundle telemetry rows, compress them via Zstd, encode them to Base64, and pack them safely under IoT Hub's size thresholds.
-
-3. Blueprint for Porting the Next 2 BMS Protocols
-
-Because the entire infrastructure (supervision, channels, bulk storage, delta reading, and Azure IoT Hub cloud dispatch) is completely agnostic to the underlying hardware, porting a new BMS protocol is a modular, plug-and-play task.
-
-To port a new protocol (let's call it VendorXClient), you only need to build two things: a protocol client and its data mapper.
-Step 1: Implement IBmsClient
-
-Your new client must implement the IBmsClient abstraction (or mirror the pattern used by E2DeviceClient). It needs to expose a method that yields polling commands:
-C#
-
-public interface IBmsClient
+### Example `appsettings.json`:
+```json
 {
-    // Returns an async stream of commands representing one full polling cycle
-    IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync(CancellationToken cancellationToken);
+  "Logger": {
+    "MinimumLevel": "Information",
+    "FilePath": "logs/app.log",
+    "FileSizeLimitBytes": 1000000,
+    "RetainedFileCountLimit": 3
+  },
+  "Azure": {
+    "TenantId": "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE",
+    "ClientId": "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEE",
+    "DeviceId": "my-iot-device-name",
+    "ScopeId": "ABCEDFGHIJKL",
+    "SecretName": "my-dps-enrollment-group-key",
+    "VaultName": "my-azure-vault-name",
+    "CertificateSubject": "my-certificate-subject",
+    "UseZstdBase64Compression": true
+  },
+  "Communication": {
+    "KeepAlive": false,
+    "RequestDelaySeconds": 1,
+    "RequestTimeoutSeconds": 15,
+    "RequestRetryCount": 2,
+    "PauseFailureRatio": 0.8,
+    "CircuitBreakDurationSeconds": 1800
+  },
+  "Bms":{
+    "Entries": [
+      {
+        "Ip": "127.0.0.1",
+        "BmsType": "Danfoss"
+      }
+    ]
+  },
+  "Runtime": {
+    "UseMaximumRuntime": true,
+    "MaxRuntimeHours": 1000,
+    "NextShutdownDay": [5, 10, 15, 20, 25]
+  }
 }
+```
 
-Step 2: Define ClientCommand Actions
+## Running the program
 
-Each ClientCommand contains a Name (string) and an Action (a delegate that executes the network call and returns a JsonNode? representing the raw payload from the hardware device):
-C#
+### Requirements
+1. `appsettings.json` must exist and be filled out. It is placed in the root folder.
+2. A valid x509 certificate with subject matching the name in the `appsettings.json` file must be in a local folder or installed in the certificate store and marked as exportable.
+3. A `Description.json` file must exist in the root folder.
 
-public sealed record ClientCommand(
-    string Name,
-    Func<CancellationToken, Task<JsonNode?>> Action
-);
+#### Generating a PFX certificate:
+To create a self-signed, passwordless PFX file with a specific subject name:
+1. Generate a private key and self-signed certificate
+    - NOTE: You can change the days and the certificate name.
+```bash
+openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -nodes -subj "/CN=my-certificate-subject"
+```
+2. Bundle into a passwordless PFX (PKCS#12) file:
+```bash
+openssl pkcs12 -export -out my-certificate.pfx -inkey key.pem -in cert.pem -passout pass:
+```
+3. `WINDOWS` Importing into the certificate store:
+```powershell
+$pfxPath = "C:\path\to\my-certificate.pfx"
+$securePassword = ConvertTo-SecureString -String "" -AsPlainText -Force
 
-Step 3: Map the Data Schema
+Import-PfxCertificate -FilePath $pfxPath `
+                      -Password $securePassword `
+                      -CertStoreLocation Cert:\LocalMachine\My `
+                      -Exportable
+```
 
-Inside BmsHandler.ExecutePollStepAsync, the code parses the returned JsonNode looking for a standard structure (device_key and a nested data dictionary of key-value metrics). As long as your new protocol client normalizes its hardware response into a compatible JsonArray format (or you adjust the mapper in ExecutePollStepAsync), the rest of the gateway—bulk storage, delta readers, and Azure transmission—will handle it automatically without changes.
-What's Next?
+### Running natively (cross-platform)
+To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.
+To run the program via CLI, run:
 
-Now that the core pipeline is fully mapped, tested with E2, and ready for expansion, would you like to dive into OpenTelemetry to add production-grade health telemetry, metrics, and tracing across these handlers and cloud pipelines?
+```bash
+dotnet run --project src/BmsGateway.App
+```
+### Running as Windows EXE
+To package this program as a windows executable file, run:
+
+```bash
+dotnet publish src/BmsGateway.App/BmsGateway.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false
+```
+The program can now be run as an executable file without needing .NET installed on the system explicitly.
