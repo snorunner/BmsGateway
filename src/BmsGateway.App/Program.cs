@@ -59,5 +59,5 @@ catch (Exception ex)
     {
         Console.WriteLine($"Failed to write error dump: {dumpEx.Message}");
     }
-    return 1;
+    return 0;
 }

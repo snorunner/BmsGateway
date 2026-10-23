@@ -5,17 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.3.3] - 2026-10-23
+## [2.3.4] - 2026-10-23
 
 ### Changed
-- Always return 0 on exit
-- Change shutdown day to localtime instead of UTC.
+- Always return 0 on exit.
 
 ### Future
 - Add VFD information from Danfoss.
 - Verify/add modbus lighting data from Danfoss.
 - Determine use and exact function of "list" command.
 - Dynamic backoff using Emerson E2 alarm data to avoid overloading.
+
+## [2.3.3] - 2026-10-23
+
+### Changed
+- Change shutdown day to localtime instead of UTC.
 
 ## [2.3.2] - 2026-10-22
 
