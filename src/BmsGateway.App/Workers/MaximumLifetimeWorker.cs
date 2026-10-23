@@ -75,7 +75,6 @@ public sealed class MaximumLifetimeWorker(
                 _logger.LogWarning("Maximum hours is enabled. Scheduled shutdown in {Hours} hours.", _options.MaxRuntimeHours);
                 await Task.Delay(TimeSpan.FromHours(_options.MaxRuntimeHours), stoppingToken);
                 _hostLifetime.StopApplication();
-                throw new InvalidProgramException();
             }
             return;
         }
@@ -87,7 +86,8 @@ public sealed class MaximumLifetimeWorker(
             return;
         }
 
-        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        // var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var nowUtc = _timeProvider.GetLocalNow().LocalDateTime;
         var targetDateTime = CalculateNextShutdownDateTime(nowUtc, shutdownDays);
 
         var delay = targetDateTime - nowUtc;
@@ -98,7 +98,7 @@ public sealed class MaximumLifetimeWorker(
         }
 
         _logger.LogWarning(
-            "Maximum runtime safety net enabled. Program is scheduled to shutdown gracefully at {TargetTime} UTC.",
+            "Maximum runtime safety net enabled. Program is scheduled to shutdown gracefully at {TargetTime} local.",
             targetDateTime);
 
         try
@@ -112,7 +112,7 @@ public sealed class MaximumLifetimeWorker(
         }
 
         _logger.LogWarning(
-            "Maximum runtime threshold reached at {TargetTime} UTC. Triggering graceful application shutdown.",
+            "Maximum runtime threshold reached at {TargetTime} local. Triggering graceful application shutdown.",
             targetDateTime);
 
         _hostLifetime.StopApplication();
@@ -134,7 +134,7 @@ public sealed class MaximumLifetimeWorker(
     {
         foreach (var day in sortedDays)
         {
-            var candidate = new DateTime(targetYear, targetMonth, day, 0, 0, 0, 100, DateTimeKind.Utc);
+            var candidate = new DateTime(targetYear, targetMonth, day, 0, 0, 0, 100, DateTimeKind.Local);
             if (candidate > currentUtc)
             {
                 return candidate;

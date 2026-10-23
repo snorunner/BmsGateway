@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.3] - 2026-10-23
+
+### Changed
+- Always return 0 on exit
+- Change shutdown day to localtime instead of UTC.
+
+### Future
+- Add VFD information from Danfoss.
+- Verify/add modbus lighting data from Danfoss.
+- Determine use and exact function of "list" command.
+- Dynamic backoff using Emerson E2 alarm data to avoid overloading.
+
 ## [2.3.2] - 2026-10-22
 
 ### Added
@@ -16,12 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Updated System.Security.Cryptography.Pkcs 9.0.11 to 9.0.21 to patch several moderate to severe vulnerabilities.
 - Issue where default arguments in shutdown day would overwrite blank settings.
-
-### Future
-- Add VFD information from Danfoss.
-- Verify/add modbus lighting data from Danfoss.
-- Determine use and exact function of "list" command.
-- Dynamic backoff using Emerson E2 alarm data to avoid overloading.
 
 ## [2.3.1] - 2026-10-21
 

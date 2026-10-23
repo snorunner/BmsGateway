@@ -1,6 +1,6 @@
 # BmsGateway
 
-![Version](https://img.shields.io/badge/version-2.3.0-green)
+![Version](https://img.shields.io/badge/version-2.3.2-green)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat)
 ![Cloud](https://img.shields.io/badge/Azure-IoT_Hub-0089D6?style=flat&logo=microsoftazure&logoColor=white)
 ![.NET Version](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat&logo=.net&logoColor=white)
@@ -20,6 +20,7 @@ The BMS Gateway is a .NET 10 edge application designed to run on virtual machine
 The application achieves this via individually-managed connections to BMS endpoints with automatic back-off logic and retry policies. It sends telemetry to the configured Azure IoT device in Azure IoT Hub on a set 2-minute schedule while leveraging features like change-of-value tracking and Zstandard compression to keep telemetry costs to a minimum.
 
 ## Appsettings
+Note: all appsettings are case-sensitive.
 
 ### Logger
 - MinimumLevel `string`: The minimum level to allow into the logs. Options are:
