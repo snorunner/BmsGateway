@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-11-12
+
+### Added
+- Restart timestamp to health telemetry.
+- DeviceKey is now scrambled when saving and unscrambled with loading preventing plain-text reading.
+- For E2 systems, reading a `Device Absent from Network` within the last 5 minutes will attempt to throw a forced circuit break for that HTTP pipeline.
+
+### Changed
+- HTTP pipelines now consider 4XX responses to be failures (probably an anti-pattern).
+
 ## [2.3.4] - 2026-10-23
 
 ### Changed

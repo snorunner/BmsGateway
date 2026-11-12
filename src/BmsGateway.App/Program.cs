@@ -11,6 +11,7 @@ builder.AddSettings();
 builder.AddAppLogging();
 builder.AddTransports();
 builder.AddAppOpenTelemetry();
+builder.Services.AddHttpClient();
 
 builder.Services.AddCloudServices();
 builder.Services.AddAppDatabase("Data/database.db");

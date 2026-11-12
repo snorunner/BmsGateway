@@ -5,6 +5,7 @@ using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Storage.Telemetry;
 using Microsoft.Azure.Amqp.Framing;
 using Microsoft.Extensions.Options;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace BmsGateway.App.Workers;
 
@@ -21,6 +22,7 @@ public sealed class TelemetryWorker(
 
     private DateTime _lastFullFrameTime = DateTime.UtcNow;
     private DateTime _lastDbCleanTime = DateTime.UtcNow;
+    private string _restartTime = DateTime.UtcNow.ToString();
 
     private readonly MetricsTracker _metricsTracker = metricsTracker;
     private readonly BmsOptions _bmsOptions = bmsOptions.Value;
@@ -94,6 +96,7 @@ public sealed class TelemetryWorker(
                     if (healthEntry["Data"] is JsonObject data)
                     {
                         data["Version"] = AppInfo.GetAppVersion();
+                        data["RestartTime"] = _restartTime;
 
                         // Count dump data
                         if (data["Status"]?.GetValue<string>() != "Healthy")

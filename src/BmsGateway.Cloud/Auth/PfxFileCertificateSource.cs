@@ -11,7 +11,7 @@ public sealed class PfxFileCertificateSource(string path, ILogger<PfxFileCertifi
 
     public X509Certificate2? LoadX509Certificate2()
     {
-        _logger.LogWarning("Checking {Path}", _path);
+        // _logger.LogWarning("Checking {Path}", _path);
         if (!File.Exists(_path))
             return null;
 

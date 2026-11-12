@@ -70,6 +70,19 @@ public static class TransportExtensions
                     Delay = TimeSpan.FromSeconds(commSettings.RequestDelaySeconds),
                     BackoffType = DelayBackoffType.Exponential,
                     UseJitter = true,
+
+                    ShouldHandle = args =>
+                    {
+                        if (args.Outcome.Result is HttpResponseMessage response)
+                        {
+                            return ValueTask.FromResult(
+                                (int)response.StatusCode >= 400 && (int)response.StatusCode < 500
+                            );
+                        }
+
+                        return ValueTask.FromResult(args.Outcome.Exception is HttpRequestException);
+                    },
+
                     OnRetry = args =>
                     {
                         logger.LogWarning(
@@ -85,6 +98,19 @@ public static class TransportExtensions
                     SamplingDuration = TimeSpan.FromMinutes(5),
                     MinimumThroughput = 10,
                     BreakDuration = TimeSpan.FromSeconds(commSettings.CircuitBreakDurationSeconds),
+
+                    ShouldHandle = args =>
+                    {
+                        if (args.Outcome.Result is HttpResponseMessage response)
+                        {
+                            return ValueTask.FromResult(
+                                (int)response.StatusCode >= 400 && (int)response.StatusCode < 500
+                            );
+                        }
+
+                        return ValueTask.FromResult(args.Outcome.Exception is HttpRequestException);
+                    },
+
                     OnOpened = args =>
                     {
                         logger.LogError(
