@@ -166,4 +166,4 @@ To package this program as a windows executable file, run:
 ```bash
 dotnet publish src/BmsGateway.App/BmsGateway.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false
 ```
-The program can now be run as an executable file without needing .NET installed on the system explicitly.
+The program can now be run as an executable file without needing .NET installed on the system explicitly. The program is also capable of running headless.
