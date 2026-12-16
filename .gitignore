@@ -34,4 +34,5 @@ Health/
 
 # Development
 appsettings.Development.json
+*appsettings.Development.json
 DevelopmentKeys/

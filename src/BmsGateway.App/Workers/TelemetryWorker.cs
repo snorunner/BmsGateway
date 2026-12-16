@@ -3,9 +3,7 @@ using System.Text.Json.Nodes;
 using BmsGateway.App.Options;
 using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Storage.Telemetry;
-using Microsoft.Azure.Amqp.Framing;
 using Microsoft.Extensions.Options;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace BmsGateway.App.Workers;
 
@@ -135,11 +133,11 @@ public sealed class TelemetryWorker(
                     _lastFullFrameTime = DateTime.UtcNow;
                 }
 
-                // Periodic database cleanup - Disabled for now
+                // Periodic database cleanup
                 if (DateTime.UtcNow - _lastDbCleanTime >= TimeSpan.FromDays(3))
                 {
                     _logger.LogInformation("Skipping scheduled database cleanup.");
-                    // await _dbReader.CleanDbAsync(stoppingToken);
+                    await _dbReader.CleanDbAsync(stoppingToken);
                     _lastDbCleanTime = DateTime.UtcNow;
                 }
             }

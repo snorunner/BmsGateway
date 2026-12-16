@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-16
+
+### Added
+- `e2-point-catalog.json` (see Changed section below).
+
+### Changed
+- E2 point mappings no longer exist hardcoded in the driver. The `e2-point-catalog.json` file must be provided.
+- E2 protocol now uses `JsonSerializerOptions` with `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` to read previously unobtainable information from the E2s.
+
 ## [2.4.0] - 2026-11-12
 
 ### Added
