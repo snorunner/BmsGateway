@@ -48,7 +48,14 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
     /// <summary>Decides which commands fail. Every command succeeds by default.</summary>
     public Func<string, bool> Fails { get; set; } = _ => false;
 
+    /// <summary>Replaces the default answer to a command.</summary>
+    public Dictionary<string, string> Answers { get; } = [];
+
     public int Count(string command) => _requests.Count(r => r.Command == command);
+
+    /// <summary>The content of every request for a command, in the order they arrived.</summary>
+    public IReadOnlyList<string> Requests(string command) =>
+        [.. _requests.Where(r => r.Command == command).Select(r => r.Content)];
 
     /// <summary>The last command that is only sent for devices found in a stored list.</summary>
     public int ListDependentCount => _type switch
@@ -116,10 +123,11 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
         if (Fails(command))
             throw new HttpRequestException("Offline.");
 
-        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Answer(command)) };
+        var answer = Answers.GetValueOrDefault(command) ?? Answer(command, content);
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };
     }
 
-    private static string Answer(string command) => command switch
+    private static string Answer(string command, string content) => command switch
     {
         "E2.GetControllerList" => """{ "result": [{ "name": "MAIN" }] }""",
         "E2.GetCellList" => """{ "result": { "data": [{ "cellname": "AC1", "celltype": "169" }] } }""",
@@ -143,9 +151,16 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
               <device nodetype="16" node="2" mod="0" point="0" rack_id="1" suction_id="1" />
             </resp>
             """,
-        "read_suction_group" => """<resp rack_id="1" suction_id="1"><num_circuits>2</num_circuits></resp>""",
+        "read_suction_group" => SuctionGroup(XElement.Parse(content)),
         _ => "<resp><value>1</value></resp>"
     };
+
+    private static string SuctionGroup(XElement request) =>
+        $"""
+        <resp rack_id="{request.Attribute("rack_id")!.Value}" suction_id="{request.Attribute("suction_id")!.Value}">
+          <num_circuits>2</num_circuits>
+        </resp>
+        """;
 
     protected override void Dispose(bool disposing)
     {

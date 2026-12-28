@@ -306,7 +306,7 @@ public sealed class DanfossDeviceClient(
             if (string.IsNullOrEmpty(sId) || string.IsNullOrEmpty(rId))
                 continue;
 
-            var addr = (sId, rId);
+            var addr = (rId, sId);
 
             if (seen.Contains(addr))
                 continue;
