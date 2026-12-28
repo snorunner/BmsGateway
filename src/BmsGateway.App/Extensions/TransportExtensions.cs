@@ -3,6 +3,7 @@ using BmsGateway.Transport.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using System.Net;
+using System.Net.Http.Headers;
 
 namespace BmsGateway.App.Extensions;
 
@@ -72,9 +73,13 @@ public static class TransportExtensions
                 builder.AddRetry(new HttpRetryStrategyOptions
                 {
                     MaxRetryAttempts = commSettings.RequestRetryCount,
-                    Delay = TimeSpan.FromSeconds(commSettings.RequestDelaySeconds),
-                    BackoffType = DelayBackoffType.Exponential,
-                    UseJitter = true,
+
+                    // Replaces Polly's built-in delay, whose jitter can shorten the wait as well as lengthen it.
+                    DelayGenerator = args => ValueTask.FromResult<TimeSpan?>(GetRetryDelay(
+                        commSettings,
+                        args.AttemptNumber,
+                        jitter: Random.Shared.NextDouble(),
+                        retryAfter: args.Outcome.Result?.Headers.RetryAfter)),
 
                     ShouldHandle = args =>
                     {
@@ -134,6 +139,28 @@ public static class TransportExtensions
             // Added last, so it runs inside the breaker.
             httpClient.AddHttpMessageHandler(() => new ResponseBufferingHandler());
         }
+    }
+
+    /// <summary>
+    /// Doubles the configured request delay for each retry, plus up to 25% so that controllers are not retried in step.
+    /// Never returns less than the configured delay. A controller may ask for a longer wait, but not a shorter one.
+    /// </summary>
+    /// <param name="settings">The communication settings.</param>
+    /// <param name="attemptNumber">0 for the first retry.</param>
+    /// <param name="jitter">A random number from 0 to 1.</param>
+    /// <param name="retryAfter">The Retry-After header of the failed response, if any.</param>
+    internal static TimeSpan GetRetryDelay(
+        CommunicationOptions settings,
+        int attemptNumber,
+        double jitter,
+        RetryConditionHeaderValue? retryAfter = null)
+    {
+        var backoff = settings.RequestDelaySeconds * Math.Pow(2, attemptNumber) * (1 + 0.25 * jitter);
+        var requested = retryAfter?.Delta ?? retryAfter?.Date - DateTimeOffset.UtcNow ?? TimeSpan.Zero;
+
+        return TimeSpan.FromSeconds(Math.Min(
+            Math.Max(backoff, requested.TotalSeconds),
+            TimeSpan.FromDays(1).TotalSeconds)); // Keeps the value within what timers support.
     }
 
     /// <summary>

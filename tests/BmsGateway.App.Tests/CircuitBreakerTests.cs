@@ -2,17 +2,12 @@ using System.Net;
 using BmsGateway.App.Extensions;
 using BmsGateway.App.Options;
 using BmsGateway.Transport.Http;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Polly.CircuitBreaker;
 
 namespace BmsGateway.App.Tests;
 
-/// <summary>
-/// Runs the pipeline that <see cref="TransportExtensions.AddTransports"/> builds for real controllers,
-/// with a <see cref="FakeController"/> in place of the network.
-/// </summary>
 public sealed class CircuitBreakerTests
 {
     private const string Ip = "192.0.2.1"; // Reserved for documentation, never a real device.
@@ -22,38 +17,8 @@ public sealed class CircuitBreakerTests
 
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(100);
 
-    private static IHost CreateHost(TimeSpan? timeout, params (string Ip, FakeController Controller)[] controllers)
-    {
-        var settings = new Dictionary<string, string?>
-        {
-            ["Communication:RequestDelaySeconds"] = "1",
-            ["Communication:RequestTimeoutSeconds"] = "15",
-            ["Communication:RequestRetryCount"] = "1",
-            ["Communication:PauseFailureRatio"] = "0.8",
-            ["Communication:CircuitBreakDurationSeconds"] = "1800"
-        };
-
-        for (var i = 0; i < controllers.Length; i++)
-        {
-            settings[$"Bms:Entries:{i}:Ip"] = controllers[i].Ip;
-            settings[$"Bms:Entries:{i}:BmsType"] = "EmersonE2";
-        }
-
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        builder.Configuration.AddInMemoryCollection(settings);
-        builder.AddTransports();
-
-        foreach (var (ip, controller) in controllers)
-        {
-            var client = builder.Services.AddHttpClient(ip).ConfigurePrimaryHttpMessageHandler(() => controller);
-
-            // Settings are in whole seconds. This only shortens the wait; the timeout works the same way.
-            if (timeout is { } value)
-                client.ConfigureHttpClient(c => c.Timeout = value);
-        }
-
-        return builder.Build();
-    }
+    private static IHost CreateHost(TimeSpan? timeout, params (string Ip, FakeController Controller)[] controllers) =>
+        PipelineHost.Create(timeout, retryCount: 1, controllers);
 
     private static async Task<Exception?> SendAsync(IHost host, string ip = Ip, CancellationToken ct = default)
     {
@@ -79,7 +44,6 @@ public sealed class CircuitBreakerTests
         var controller = FakeController.That(failure);
         using var host = CreateHost(ShortTimeout, (Ip, controller));
 
-        // Some failures are retried, so the number of sends varies. The number of requests must not.
         for (var i = 0; i < AttemptsToOpen; i++)
             await SendAsync(host);
 

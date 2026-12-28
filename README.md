@@ -52,6 +52,7 @@ Note: all appsettings are case-sensitive.
     - Minimum: 1
     - Maximum: 2,147,483,647
 - RequestRetryCount `int`: Number of retries for a given request before moving on.
+    - The first retry waits at least `RequestDelaySeconds`, and the wait doubles with each further retry. All retries must fit within `RequestTimeoutSeconds`, so fewer may be made.
     - Minimum: 1
     - Maximum: 2,147,483,647
 - RequestTimeoutSeconds `int`: Timeout for HTTP requests.

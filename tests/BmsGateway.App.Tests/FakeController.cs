@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 
 namespace BmsGateway.App.Tests;
@@ -8,12 +10,23 @@ namespace BmsGateway.App.Tests;
 /// </summary>
 internal sealed class FakeController(Func<int, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
 {
+    private readonly ConcurrentQueue<long> _requestTimes = new();
     private int _requestCount;
 
     public int RequestCount => Volatile.Read(ref _requestCount);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        respond(Interlocked.Increment(ref _requestCount), cancellationToken);
+    /// <summary>The time between each request and the one before it.</summary>
+    public IEnumerable<TimeSpan> GetGaps()
+    {
+        var times = _requestTimes.ToArray();
+        return times.Zip(times.Skip(1), Stopwatch.GetElapsedTime);
+    }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        _requestTimes.Enqueue(Stopwatch.GetTimestamp());
+        return respond(Interlocked.Increment(ref _requestCount), cancellationToken);
+    }
 
     public static FakeController Returning(HttpStatusCode status) =>
         new((_, _) => Task.FromResult(new HttpResponseMessage(status)));
