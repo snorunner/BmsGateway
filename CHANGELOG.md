@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - `CloudEdgeDeviceFactory` now receives its provisioning store from dependency injection instead of creating its own.
 - An unreadable `cloudpersistence.json` now causes the device to be provisioned again instead of failing on every cycle.
+- Polling now pauses for `CircuitBreakDurationSeconds` when a controller stops answering, sends incomplete responses, or returns 5XX. Previously only 4XX responses and connection errors counted as failures.
+- The period over which failures are counted grows beyond 5 minutes when `RequestTimeoutSeconds` is long, so that polling can still pause.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

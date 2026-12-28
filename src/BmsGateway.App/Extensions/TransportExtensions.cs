@@ -1,4 +1,5 @@
 using BmsGateway.App.Options;
+using BmsGateway.Transport.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using System.Net;
@@ -7,6 +8,9 @@ namespace BmsGateway.App.Extensions;
 
 public static class TransportExtensions
 {
+    // Attempts within the sampling window before the breaker judges a controller.
+    internal const int BreakerMinimumAttempts = 10;
+
     public static void AddTransports(this IHostApplicationBuilder builder)
     {
         var commSettings = builder.Configuration
@@ -46,7 +50,7 @@ public static class TransportExtensions
                 _ => throw new NotSupportedException($"Unsupported BMS type: {ep.BmsType}")
             };
 
-            builder.Services.AddHttpClient(ep.Ip, client =>
+            var httpClient = builder.Services.AddHttpClient(ep.Ip, client =>
             {
                 client.BaseAddress = new Uri(uriString);
                 client.Timeout = TimeSpan.FromSeconds(commSettings.RequestTimeoutSeconds);
@@ -58,8 +62,9 @@ public static class TransportExtensions
                     : TimeSpan.Zero,
                 AutomaticDecompression = DecompressionMethods.All,
                 MaxConnectionsPerServer = 1
-            })
-            .AddResilienceHandler("Pipeline", (builder, context) =>
+            });
+
+            httpClient.AddResilienceHandler("Pipeline", (builder, context) =>
             {
                 var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();
                 var logger = loggerFactory.CreateLogger($"BmsGateway.Resilience.{ep.Ip}");
@@ -95,21 +100,16 @@ public static class TransportExtensions
                 builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
                 {
                     FailureRatio = commSettings.PauseFailureRatio,
-                    SamplingDuration = TimeSpan.FromMinutes(5),
-                    MinimumThroughput = 10,
+                    SamplingDuration = GetSamplingDuration(commSettings),
+                    MinimumThroughput = BreakerMinimumAttempts,
                     BreakDuration = TimeSpan.FromSeconds(commSettings.CircuitBreakDurationSeconds),
 
-                    ShouldHandle = args =>
-                    {
-                        if (args.Outcome.Result is HttpResponseMessage response)
-                        {
-                            return ValueTask.FromResult(
-                                (int)response.StatusCode >= 400 && (int)response.StatusCode < 500
-                            );
-                        }
-
-                        return ValueTask.FromResult(args.Outcome.Exception is HttpRequestException);
-                    },
+                    // Anything but a complete, successful response counts. Overloaded controllers usually stop
+                    // answering, which arrives here as a cancellation caused by HttpClient.Timeout. A shutdown
+                    // looks the same, but counting it is harmless because the process is ending.
+                    ShouldHandle = args => ValueTask.FromResult(
+                        args.Outcome.Exception is not null ||
+                        args.Outcome.Result is { StatusCode: >= HttpStatusCode.BadRequest }),
 
                     OnOpened = args =>
                     {
@@ -130,6 +130,27 @@ public static class TransportExtensions
                     }
                 });
             });
+
+            // Added last, so it runs inside the breaker.
+            httpClient.AddHttpMessageHandler(() => new ResponseBufferingHandler());
         }
+    }
+
+    /// <summary>
+    /// The breaker can only open if enough attempts fit in its window. A controller that never answers uses the
+    /// full timeout every time, so long timeouts need a longer window than the usual 5 minutes.
+    /// </summary>
+    internal static TimeSpan GetSamplingDuration(CommunicationOptions settings)
+    {
+        const double pauseBetweenPollingCycles = 5;
+        const double margin = 1.2;
+
+        var secondsPerAttempt =
+            (double)settings.RequestTimeoutSeconds + settings.RequestDelaySeconds + pauseBetweenPollingCycles;
+
+        return TimeSpan.FromSeconds(Math.Clamp(
+            secondsPerAttempt * BreakerMinimumAttempts * margin,
+            min: TimeSpan.FromMinutes(5).TotalSeconds,
+            max: TimeSpan.FromDays(1).TotalSeconds)); // The longest window that Polly allows.
     }
 }

@@ -11,8 +11,8 @@ The endpoints are old industrial controllers that fail under load. This outranks
 - Ask before changing anything that could increase load. The current protections are:
   - one connection per controller (`MaxConnectionsPerServer = 1`), and one handler per IP
   - sequential commands per controller, with new ones queued only when the queue is empty (`BmsHandler`)
-  - a delay after every request, including failed ones (`HttpTransport`)
-  - limited retries with exponential backoff, and a circuit breaker (`TransportExtensions`)
+  - a delay after every request, including failed ones (`HttpTransport`), but not between retries, which can follow sooner
+  - limited retries with exponential backoff, and a circuit breaker that counts anything but a complete, successful response as a failure (`TransportExtensions`). Timeouts, 5XX and incomplete responses are not retried
   - E2 multi-property reads split into chunks of 35 (`E2DeviceClient`)
 - Do not "clean up" odd protocol code, such as hardcoded indices, unusual encoding or field order, without evidence. It probably matches real device behaviour. Ask if the reason is unclear.
 

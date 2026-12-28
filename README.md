@@ -58,6 +58,7 @@ Note: all appsettings are case-sensitive.
     - Minimum: 1
     - Maximum: 2,147,483,647
 - PauseFailureRatio `double`: The failure:success ratio at which an IP will be paused to allow recovery time. Lower values increase sensitivity.
+    - Timeouts, connection errors, incomplete responses and 4XX/5XX responses count as failures. At least 10 requests are needed before an IP can be paused.
     - Minimum: 0.01
     - Maximum: 1.00 (will never pause)
 - CircuitBreakDurationSeconds `int`: The number of seconds to pause polling on an IP after reaching the specified failure ratio.
