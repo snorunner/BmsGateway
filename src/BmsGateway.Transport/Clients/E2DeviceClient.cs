@@ -11,20 +11,22 @@ namespace BmsGateway.Transport.Clients;
 public sealed class E2DeviceClient(
     HttpTransport transport,
     string deviceIp,
-    DbReader dbReader) : IBmsClient
+    DbReader dbReader,
+    TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE2Protocol _protocol = new();
     private readonly HttpTransport _transport = transport;
     private readonly string _ip = deviceIp;
     private readonly DbReader _dbReader = dbReader;
     private string _controllerName = "HVAC/LTS"; // Sensible default val
-    private DateTime _lastInitTime = DateTime.MinValue;
+    private readonly RefreshSchedule _listSchedule =
+        new(TimeSpan.FromHours(6), timeProvider ?? TimeProvider.System);
+    private bool _controllerListStored;
 
     public async IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (DateTime.UtcNow - _lastInitTime >= TimeSpan.FromHours(6))
+        if (_listSchedule.IsDue)
         {
-            _lastInitTime = DateTime.UtcNow;
             foreach (var cmd in GetInitCommands())
             {
                 yield return cmd;
@@ -37,10 +39,13 @@ public sealed class E2DeviceClient(
         }
     }
 
+    // Requested again together, because the cell list needs the name from the controller list.
     private IEnumerable<ClientCommand> GetInitCommands()
     {
-        yield return new ClientCommand("E2.GetControllerListAsync", ct => GetControllerListAsync(ct));
-        yield return new ClientCommand("E2.GetCellListAsync", ct => GetCellListAsync(ct));
+        yield return new ClientCommand("E2.GetControllerListAsync", ct => GetControllerListAsync(ct),
+            stored => _controllerListStored = stored);
+        yield return new ClientCommand("E2.GetCellListAsync", ct => GetCellListAsync(ct),
+            stored => _listSchedule.Record(stored && _controllerListStored));
     }
 
     private IEnumerable<ClientCommand> GetContinuousCommands()
@@ -80,6 +85,9 @@ public sealed class E2DeviceClient(
             i++;
         }
 
+        // A controller always lists itself, so this is an error response.
+        if (outArr.Count == 0) return null;
+
         return new JsonObject { ["data"] = outArr };
     }
 
@@ -102,6 +110,9 @@ public sealed class E2DeviceClient(
                 ["data"] = cell?.DeepClone() ?? new JsonObject()
             });
         }
+
+        // Without cells there is nothing to poll, so ask again soon.
+        if (outArr.Count == 0) return null;
 
         return new JsonObject { ["data"] = outArr };
     }

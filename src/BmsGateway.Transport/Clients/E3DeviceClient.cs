@@ -11,19 +11,21 @@ public sealed class E3DeviceClient(
     HttpTransport transport,
     string deviceIp,
     DbReader dbReader,
-    string transportEndpoint) : IBmsClient
+    string transportEndpoint,
+    TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE3Protocol _protocol = new(transportEndpoint);
     private readonly HttpTransport _transport = transport;
     private readonly string _ip = deviceIp;
-    private readonly DbReader _dbReader = dbReader;    private DateTime _lastInitTime = DateTime.MinValue;
+    private readonly DbReader _dbReader = dbReader;
+    private readonly RefreshSchedule _inventorySchedule =
+        new(TimeSpan.FromHours(6), timeProvider ?? TimeProvider.System);
     private string _sessionId = string.Empty;
 
     public async IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (DateTime.UtcNow - _lastInitTime >= TimeSpan.FromHours(6))
+        if (_inventorySchedule.IsDue)
         {
-            _lastInitTime = DateTime.UtcNow;
             foreach (var cmd in GetInitCommands())
             {
                 yield return cmd;
@@ -38,7 +40,7 @@ public sealed class E3DeviceClient(
 
     private IEnumerable<ClientCommand> GetInitCommands()
     {
-        yield return new ClientCommand("GetSystemInventoryAsync", ct => GetSystemInventoryAsync(ct));
+        yield return new ClientCommand("GetSystemInventoryAsync", ct => GetSystemInventoryAsync(ct), _inventorySchedule.Record);
     }
 
     private IEnumerable<ClientCommand> GetContinuousCommands()

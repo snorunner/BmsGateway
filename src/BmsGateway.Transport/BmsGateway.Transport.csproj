@@ -17,5 +17,8 @@
   <ItemGroup>
     <ProjectReference Include="..\BmsGateway.Storage\BmsGateway.Storage.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BmsGateway.Transport.Tests" />
+  </ItemGroup>
 
 </Project>

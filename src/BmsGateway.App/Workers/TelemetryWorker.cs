@@ -12,14 +12,19 @@ public sealed class TelemetryWorker(
     DbReader dbReader,
     ILogger<TelemetryWorker> logger,
     MetricsTracker metricsTracker,
-    IOptions<BmsOptions> bmsOptions) : BackgroundService
+    IOptions<BmsOptions> bmsOptions,
+    TimeProvider? timeProvider = null) : BackgroundService
 {
+    // Longer than any pause or gap between list requests, so that only what is really gone expires.
+    private static readonly TimeSpan MaxTelemetryAge = TimeSpan.FromDays(3);
+
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ICloudEdgeDevice _iotDevice = iotDevice;
     private readonly DbReader _dbReader = dbReader;
     private readonly ILogger<TelemetryWorker> _logger = logger;
 
-    private DateTime _lastFullFrameTime = DateTime.UtcNow;
-    private DateTime _lastDbCleanTime = DateTime.UtcNow;
+    private DateTime _lastFullFrameTime = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+    private bool _hasCleanedDb;
     private string _restartTime = DateTime.UtcNow.ToString();
 
     private readonly MetricsTracker _metricsTracker = metricsTracker;
@@ -32,7 +37,7 @@ public sealed class TelemetryWorker(
         try
         {
             ErrorDumpUtility.RemoveHealth();
-            await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(15), _timeProvider, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -51,19 +56,23 @@ public sealed class TelemetryWorker(
         {
             try
             {
-                await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
+                await Task.Delay(TimeSpan.FromMinutes(2), _timeProvider, stoppingToken);
 
                 _logger.LogInformation("Evaluating telemetry for sync...");
 
                 JsonArray dataToSend;
-                bool isFullFrame = false;
+                bool isFullFrame = _timeProvider.GetUtcNow().UtcDateTime - _lastFullFrameTime >= TimeSpan.FromMinutes(60);
 
-                // Check if it's time for a full frame sync
-                if (DateTime.UtcNow - _lastFullFrameTime >= TimeSpan.FromMinutes(60))
+                // Before a full frame, so that it does not contain expired data
+                if (isFullFrame || !_hasCleanedDb)
+                {
+                    await CleanDbAsync(stoppingToken);
+                }
+
+                if (isFullFrame)
                 {
                     _logger.LogInformation("Sending full frame of telemetry data.");
                     dataToSend = await _dbReader.GetHotRowsAsJsonAsync(stoppingToken);
-                    isFullFrame = true;
                 }
                 else
                 {
@@ -130,15 +139,7 @@ public sealed class TelemetryWorker(
                 if (isFullFrame)
                 {
                     await _dbReader.ReplaceSnapshotAsync(stoppingToken);
-                    _lastFullFrameTime = DateTime.UtcNow;
-                }
-
-                // Periodic database cleanup
-                if (DateTime.UtcNow - _lastDbCleanTime >= TimeSpan.FromDays(3))
-                {
-                    _logger.LogInformation("Skipping scheduled database cleanup.");
-                    await _dbReader.CleanDbAsync(stoppingToken);
-                    _lastDbCleanTime = DateTime.UtcNow;
+                    _lastFullFrameTime = _timeProvider.GetUtcNow().UtcDateTime;
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -153,6 +154,24 @@ public sealed class TelemetryWorker(
                     "Telemetry worker encountered an error during dispatch cycle. " +
                     "The worker will continue and retry on the next cycle.");
             }
+        }
+    }
+
+    private async Task CleanDbAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            var deleted = await _dbReader.CleanDbAsync(MaxTelemetryAge, stoppingToken);
+            _hasCleanedDb = true;
+
+            if (deleted > 0)
+                _logger.LogInformation(
+                    "Deleted {Count} values that were not reported for {Days} days.", deleted, MaxTelemetryAge.TotalDays);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            // Sending old data is better than sending nothing.
+            _logger.LogError(ex, "Could not delete old telemetry. Trying again before the next full frame.");
         }
     }
 }

@@ -8,6 +8,7 @@ The endpoints are old industrial controllers that fail under load. This outranks
 
 - **Never run the app (`dotnet run`) or send requests to a controller without the user's explicit approval.** The app starts polling every IP in `appsettings.json` immediately. Verify with tests and fakes instead. It is OK, however, to run dotnet test without the user's permission if the IPs are all 127.0.0.1 as it is a loopback. This is the ONLY acceptable time to run dotnet run without permission. You may edit the untracked appsettings files to achieve this, but ask for permission first.
 - Tests must never contact a real controller, Azure, or any other network host except localhost (127.0.0.1)
+- What matters for load is that a controller gets one command at a time, with a pause after each response. A few extra commands within those rules are fine.
 - Ask before changing anything that could increase load. The current protections are:
   - one connection per controller (`MaxConnectionsPerServer = 1`), and one handler per IP
   - sequential commands per controller, with new ones queued only when the queue is empty (`BmsHandler`)
@@ -25,7 +26,7 @@ dotnet test tests/BmsGateway.Cloud.Tests
 dotnet run --project src/BmsGateway.App
 ```
 
-`BmsGateway.Transport.Tests` currently contains no active tests, so a passing run says nothing about the transport layer.
+`BmsGateway.Transport.Tests` runs the real handler, clients and `HttpTransport` against a fake controller and a fake clock. Its answers are minimal and invented, not recorded from real devices, so a passing run says nothing about whether the protocols are right.
 
 ## Layout
 
@@ -41,6 +42,8 @@ dotnet run --project src/BmsGateway.App
 - Package versions go in `Directory.Packages.props`; `.csproj` files reference packages without a version.
 - Guard platform-specific APIs with `OperatingSystem.IsWindows()` or `[SupportedOSPlatform]`, and provide an alternative for other systems.
 - Pass `CancellationToken` through async calls.
+- Take the time from `TimeProvider` in anything that waits or expires, so that tests can use a fake clock.
+- Polled data only has to become correct eventually and then stay correct. Do not add complexity to avoid a temporary state that corrects itself, such as old data that expires within days.
 - Behaviour changes need tests. Record notable changes in `CHANGELOG.md` under `[Unreleased]`.
 
 ## Secrets

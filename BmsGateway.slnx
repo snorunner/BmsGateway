@@ -8,6 +8,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/BmsGateway.App.Tests/BmsGateway.App.Tests.csproj"/>
     <Project Path="tests/BmsGateway.Cloud.Tests/BmsGateway.Cloud.Tests.csproj"/>
+    <Project Path="tests/BmsGateway.Storage.Tests/BmsGateway.Storage.Tests.csproj"/>
     <Project Path="tests/BmsGateway.Transport.Tests/BmsGateway.Transport.Tests.csproj"/>
   </Folder>
   <Folder Name="/Solution Items/">

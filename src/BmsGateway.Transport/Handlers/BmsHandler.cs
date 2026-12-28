@@ -21,7 +21,10 @@ public sealed class BmsHandler
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BmsHandler> _logger;
+    private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _cts = new();
+
+    internal bool IsIdle => Volatile.Read(ref _queuedCount) == 0;
 
     public Task LoopTask { get; }
     public string DeviceIp { get; }
@@ -32,7 +35,8 @@ public sealed class BmsHandler
         string deviceType,
         IBmsClient bmsClient,
         IServiceScopeFactory scopeFactory,
-        ILogger<BmsHandler> logger
+        ILogger<BmsHandler> logger,
+        TimeProvider? timeProvider = null
     )
     {
         DeviceIp = deviceIp ?? throw new ArgumentNullException(nameof(deviceIp));
@@ -40,6 +44,7 @@ public sealed class BmsHandler
         _bmsClient = bmsClient ?? throw new ArgumentNullException(nameof(bmsClient));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? TimeProvider.System;
 
         LoopTask = Task.WhenAll(
             RunConsumerAsync(_cts.Token),
@@ -56,11 +61,13 @@ public sealed class BmsHandler
         {
             await foreach (var cmd in _cmdQueue.Reader.ReadAllAsync(cancellationToken))
             {
+                var stored = false;
+
                 try
                 {
                     // Check before each item
                     cancellationToken.ThrowIfCancellationRequested();
-                    await ExecutePollStepAsync(cmd, cancellationToken);
+                    stored = await ExecutePollStepAsync(cmd, cancellationToken);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -72,6 +79,8 @@ public sealed class BmsHandler
                 }
                 finally
                 {
+                    // Before the count changes, so that the next polling sequence takes it into account.
+                    cmd.Completed?.Invoke(stored);
                     Interlocked.Decrement(ref _queuedCount);
                 }
             }
@@ -105,7 +114,7 @@ public sealed class BmsHandler
                     }
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(5), _timeProvider, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -116,7 +125,7 @@ public sealed class BmsHandler
                 _logger.LogError(e, "Error occurred in polling sequence producer for IP {IP}.", DeviceIp);
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+                    await Task.Delay(TimeSpan.FromSeconds(10), _timeProvider, cancellationToken);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -141,7 +150,8 @@ public sealed class BmsHandler
         return false;
     }
 
-    private async Task ExecutePollStepAsync(ClientCommand cmd, CancellationToken cancellationToken)
+    /// <returns>Whether the answer was usable. If it contained any data, that has been stored.</returns>
+    private async Task<bool> ExecutePollStepAsync(ClientCommand cmd, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Executing poll step {Step} for IP {IP}.", cmd.Name, DeviceIp);
 
@@ -153,20 +163,20 @@ public sealed class BmsHandler
         catch (Exception e)
         {
             _logger.LogError(e, "An error occurred while executing step {Step} for IP {IP}.", cmd.Name, DeviceIp);
-            return;
+            return false;
         }
 
         if (json is null)
         {
             _logger.LogWarning("Poll step {Step} for IP {IP} returned null.", cmd.Name, DeviceIp);
-            return;
+            return false;
         }
 
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         if (json["data"] is not JsonArray dataArray)
-            return;
+            return false;
 
         var incomingItems = new List<TelemetryRecord>();
         foreach (var item in dataArray)
@@ -183,7 +193,7 @@ public sealed class BmsHandler
                     DeviceKey = $"{DeviceType}:{deviceKey}",
                     DataKey = kvp.Key,
                     DataValue = kvp.Value?.ToString() ?? "?",
-                    Timestamp = DateTime.UtcNow,
+                    Timestamp = _timeProvider.GetUtcNow().UtcDateTime,
                     Source = cmd.Name
                 });
             }
@@ -197,6 +207,8 @@ public sealed class BmsHandler
         {
             _logger.LogWarning("There was no data to insert for step {Step} for IP {IP}.", cmd.Name, DeviceIp);
         }
+
+        return true;
     }
 
     public void Stop()

@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - `FileSizeLimitBytes`: 100,000 to 50,000,000
   - `RetainedFileCountLimit`: 1 to 100
   - `MaxRuntimeHours`: 1 to 1000 while `UseMaximumRuntime` is on. 0 no longer means that the setting is ignored.
+- Old telemetry is now deleted per value, 3 days after a controller last reported it, instead of deleting everything every 3 days. This runs shortly after startup and before each full frame.
+- Device lists that could not be read or stored are now requested again after 10 minutes, then after 20, 40 and so on, up to the normal 6 hours (Emerson) or 2 hours (Danfoss).
+
+### Fixed
+- Polling of most data could stop for up to 6 hours after each database cleanup, because the cleanup also deleted the device lists.
+- Polling of most data could stop for up to 6 hours when a controller did not answer the first request for its device list.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

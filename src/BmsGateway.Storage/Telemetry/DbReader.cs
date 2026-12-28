@@ -5,9 +5,10 @@ using System.Text.Json.Nodes;
 
 namespace BmsGateway.Storage.Telemetry;
 
-public class DbReader(IServiceScopeFactory serviceScopeFactory)
+public class DbReader(IServiceScopeFactory serviceScopeFactory, TimeProvider? timeProvider = null)
 {
     private readonly IServiceScopeFactory _serviceScopeFactory = serviceScopeFactory;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async Task ReplaceSnapshotAsync(CancellationToken ct = default)
     {
@@ -23,13 +24,34 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory)
         ", ct);
     }
 
-    public async Task CleanDbAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Deletes everything that has not been reported for the given time. Values that are still reported get a new
+    /// timestamp on every read, even if they do not change.
+    /// </summary>
+    /// <returns>The number of values deleted.</returns>
+    public async Task<int> CleanDbAsync(TimeSpan maxAge, CancellationToken ct = default)
     {
         using var scope = _serviceScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM TelemetrySnapshot;", ct);
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM Telemetry;", ct);
+        var oldest = _timeProvider.GetUtcNow().UtcDateTime - maxAge;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        var deleted = await db.Telemetry
+            .Where(x => x.Timestamp < oldest)
+            .ExecuteDeleteAsync(ct);
+
+        // Timestamps in the snapshot show when a value was copied, not when it was last reported. A row that stays
+        // behind would hide a device that returns with the same value.
+        await db.TelemetrySnapshot
+            .Where(s => !db.Telemetry.Any(x =>
+                x.Ip == s.Ip && x.DeviceKey == s.DeviceKey && x.DataKey == s.DataKey))
+            .ExecuteDeleteAsync(ct);
+
+        await transaction.CommitAsync(ct);
+
+        return deleted;
     }
 
     public async Task<JsonArray> GetDeltaAsync(CancellationToken ct = default)

@@ -12,23 +12,22 @@ namespace BmsGateway.Transport.Clients;
 public sealed class DanfossDeviceClient(
     HttpTransport transport,
     string deviceIp,
-    DbReader dbReader) : IBmsClient
+    DbReader dbReader,
+    TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly DanfossProtocol _protocol = new();
     private readonly HttpTransport _transport = transport;
     private readonly string _ip = deviceIp;
     private readonly DbReader _dbReader = dbReader;
-    private DateTime _lastInitTime = DateTime.MinValue;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private List<(ClientCommand Command, RefreshSchedule Schedule)>? _lists;
 
     public async IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (DateTime.UtcNow - _lastInitTime >= TimeSpan.FromHours(2))
+        foreach (var (command, schedule) in _lists ??= CreateLists())
         {
-            _lastInitTime = DateTime.UtcNow;
-            foreach (var cmd in GetInitCommands())
-            {
-                yield return cmd;
-            }
+            if (schedule.IsDue)
+                yield return command;
         }
 
         foreach (var cmd in GetContinuousCommands())
@@ -37,17 +36,34 @@ public sealed class DanfossDeviceClient(
         }
     }
 
-    private IEnumerable<ClientCommand> GetInitCommands()
+    private List<(ClientCommand Command, RefreshSchedule Schedule)> CreateLists()
     {
-        yield return new ClientCommand("ReadSensorsAsync", ct => ReadSensorsAsync(ct));
-        yield return new ClientCommand("ReadRelaysAsync", ct => ReadRelaysAsync(ct));
-        yield return new ClientCommand("ReadInputsAsync", ct => ReadInputsAsync(ct));
-        yield return new ClientCommand("ReadVarOutsAsync", ct => ReadVarOutsAsync(ct));
-        yield return new ClientCommand("ReadDevicesAsync", ct => ReadDevicesAsync(ct));
-        yield return new ClientCommand("ReadUnitsAsync", ct => ReadUnitsAsync(ct));
-        yield return new ClientCommand("ReadSuctionGroupAsync", ct => ReadSuctionGroupAsync(ct));
-        yield return new ClientCommand("ReadCondenserAsync", ct => ReadCondenserAsync(ct));
-        yield return new ClientCommand("ReadCircuitAsync", ct => ReadCircuitAsync(ct));
+        var lists = new List<(ClientCommand, RefreshSchedule)>();
+
+        Add("ReadSensorsAsync", ReadSensorsAsync);
+        Add("ReadRelaysAsync", ReadRelaysAsync);
+        Add("ReadInputsAsync", ReadInputsAsync);
+        Add("ReadVarOutsAsync", ReadVarOutsAsync);
+        var devices = Add("ReadDevicesAsync", ReadDevicesAsync);
+        Add("ReadUnitsAsync", ReadUnitsAsync);
+        var suctionGroups = Add("ReadSuctionGroupAsync", ReadSuctionGroupAsync, requires: devices);
+        Add("ReadCondenserAsync", ReadCondenserAsync, requires: devices);
+        Add("ReadCircuitAsync", ReadCircuitAsync, requires: suctionGroups);
+
+        return lists;
+
+        RefreshSchedule Add(string name, Func<CancellationToken, Task<JsonNode?>> read, RefreshSchedule? requires = null)
+        {
+            var schedule = new RefreshSchedule(TimeSpan.FromHours(2), _timeProvider, requires);
+
+            // The required list may have failed since this command was queued.
+            lists.Add((new ClientCommand(
+                name,
+                ct => schedule.IsWaiting ? Task.FromResult<JsonNode?>(null) : read(ct),
+                schedule.Record), schedule));
+
+            return schedule;
+        }
     }
 
     private IEnumerable<ClientCommand> GetContinuousCommands()
@@ -318,6 +334,9 @@ public sealed class DanfossDeviceClient(
             outArr.Add(result["data"]![0]!.DeepClone());
         }
 
+        if (seen.Count > 0 && outArr.Count == 0)
+            return null;
+
         var jsonWrap = new JsonObject
         {
             ["data"] = outArr.DeepClone()
@@ -364,7 +383,10 @@ public sealed class DanfossDeviceClient(
             var result = BareParse($"condenser:rackId{idAddr}", response);
             outArr.Add(result["data"]![0]!.DeepClone());
         }
-        //
+
+        if (seen.Count > 0 && outArr.Count == 0)
+            return null;
+
         var jsonWrap = new JsonObject
         {
             ["data"] = outArr.DeepClone()
@@ -380,6 +402,7 @@ public sealed class DanfossDeviceClient(
 
         // string methodName = "ReadCircuitAsync";
         int i = 0;
+        var requested = 0;
         foreach (var entry in jsonRows)
         {
             var sId = entry?["Data"]?["@suction_id"]?.GetValue<string>() ?? null;
@@ -401,6 +424,7 @@ public sealed class DanfossDeviceClient(
             {
                 // _logger.LogInformation("Executing {methodName} step {i} substep {j} of {numInt}", methodName, i, j, numInt);
 
+                requested++;
                 var response = await SendCommandAsync(
                     "read_circuit",
                     ct,
@@ -415,6 +439,9 @@ public sealed class DanfossDeviceClient(
             }
 
         }
+
+        if (requested > 0 && outArr.Count == 0)
+            return null;
 
         var jsonWrap = new JsonObject
         {
