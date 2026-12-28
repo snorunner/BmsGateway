@@ -6,7 +6,7 @@
 
 The endpoints are old industrial controllers that fail under load. This outranks speed, throughput and code style.
 
-- **Never run the app (`dotnet run`) or send requests to a controller without the user's explicit approval.** The app starts polling every IP in `appsettings.json` immediately. Verify with tests and fakes instead. It is OK, however, if the IPs are all 127.0.0.1 as it is a loopback. This is the ONLY acceptable time to run dotnet run without permission. You may edit the untracked appsettings files to achieve this, but ask for permission first.
+- **Never run the app (`dotnet run`) or send requests to a controller without the user's explicit approval.** The app starts polling every IP in `appsettings.json` immediately. Verify with tests and fakes instead. It is OK, however, to run dotnet test without the user's permission if the IPs are all 127.0.0.1 as it is a loopback. This is the ONLY acceptable time to run dotnet run without permission. You may edit the untracked appsettings files to achieve this, but ask for permission first.
 - Tests must never contact a real controller, Azure, or any other network host except localhost (127.0.0.1)
 - Ask before changing anything that could increase load. The current protections are:
   - one connection per controller (`MaxConnectionsPerServer = 1`), and one handler per IP
@@ -22,6 +22,7 @@ The endpoints are old industrial controllers that fail under load. This outranks
 dotnet build BmsGateway.slnx
 dotnet test BmsGateway.slnx
 dotnet test tests/BmsGateway.Cloud.Tests
+dotnet run --project src/BmsGateway.App
 ```
 
 `BmsGateway.Transport.Tests` currently contains no active tests, so a passing run says nothing about the transport layer.
