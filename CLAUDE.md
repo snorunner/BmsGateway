@@ -28,6 +28,8 @@ dotnet run --project src/BmsGateway.App
 
 `BmsGateway.Transport.Tests` runs the real handler, clients and `HttpTransport` against a fake controller and a fake clock. Its answers are minimal and invented, not recorded from real devices, so a passing run says nothing about whether the protocols are right.
 
+The local `Data/database.db` is only a test copy. Its data may be deleted without asking, including by the app's own cleanup during a run, unless the user says otherwise in a prompt.
+
 ## Layout
 
 - `src/BmsGateway.App`: host, DI registration (`Extensions/`), options, background workers
