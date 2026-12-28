@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The connection to IoT Hub is now closed after a failed send. Previously the old client was kept and could reconnect on its own, which could disconnect the new one because IoT Hub allows one connection per device.
 - An expired certificate could be chosen over its replacement. Certificates that are expired, not valid yet or without a private key are now skipped, and the one that expires last is used.
 - Certificate dates were compared in the wrong time zone, so a certificate file could be accepted or rejected some hours too early or too late.
+- A device with more data than fits in one IoT Hub message was sent anyway and rejected, along with everything after it in the same frame. Its values are now divided over several messages. A single value that is too large by itself is skipped with a warning.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

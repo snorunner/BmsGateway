@@ -7,7 +7,14 @@ internal sealed class FakeHubClient(Func<Task> send, Action? dispose = null) : I
 {
     public bool IsDisposed { get; private set; }
 
-    public Task SendAsync(Message message, CancellationToken ct) => send();
+    /// <summary>The body of every message, including those that failed.</summary>
+    public List<byte[]> Bodies { get; } = [];
+
+    public Task SendAsync(Message message, CancellationToken ct)
+    {
+        Bodies.Add(message.GetBytes());
+        return send();
+    }
 
     public ValueTask DisposeAsync()
     {

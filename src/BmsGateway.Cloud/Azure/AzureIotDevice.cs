@@ -190,7 +190,34 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         }
     }
 
-    private static List<Message> ChunkMessages(IEnumerable<JsonObject> jsonPayloads, bool compress)
+    /// <summary>
+    /// Divides the values of an item over two items for the same device, like the partial items in a delta frame.
+    /// Returns nothing if the item has only one value.
+    /// </summary>
+    private static JsonObject[] SplitItem(JsonObject item)
+    {
+        if (item["Data"] is not JsonObject { Count: > 1 } data)
+            return [];
+
+        var half = data.Count / 2;
+        return [WithData(data.Take(half)), WithData(data.Skip(half))];
+
+        JsonObject WithData(IEnumerable<KeyValuePair<string, JsonNode?>> values)
+        {
+            var part = new JsonObject();
+
+            foreach (var (key, value) in item)
+            {
+                part[key] = key == "Data"
+                    ? new JsonObject(values.Select(v => KeyValuePair.Create(v.Key, v.Value?.DeepClone())))
+                    : value?.DeepClone();
+            }
+
+            return part;
+        }
+    }
+
+    private List<Message> ChunkMessages(IEnumerable<JsonObject> jsonPayloads, bool compress)
     {
         var list = jsonPayloads.ToList();
         var messages = new List<Message>();
@@ -200,7 +227,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         {
             int left = 1;
             int right = list.Count - index;
-            int bestFit = 1;
+            int bestFit = 0;
 
             while (left <= right)
             {
@@ -233,6 +260,24 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                 {
                     right = mid - 1;
                 }
+            }
+
+            // Not even one item fits. IoT Hub would reject it, and everything after it would not be sent.
+            if (bestFit == 0)
+            {
+                var item = list[index];
+                var parts = SplitItem(item);
+
+                if (parts.Length == 0)
+                {
+                    _logger.LogWarning(
+                        "Skipped a value that is too large for one IoT Hub message: {DataKey} of device {DeviceKey} at {Ip}.",
+                        (item["Data"] as JsonObject)?.FirstOrDefault().Key, item["DeviceKey"], item["Ip"]);
+                }
+
+                list.RemoveAt(index);
+                list.InsertRange(index, parts);
+                continue;
             }
 
             var finalChunk = new JsonArray();
