@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The pause after each request and the rest after a circuit break moved from `HttpTransport` to `PacedTransport`, so that connections other than HTTP can use them. Nothing changes for existing controllers.
+- Each device type is now registered in one place, `DeviceTypeExtensions`.
+- The unfinished types `Mock` and `VeederRoot` are now both refused before anything starts. Previously `Mock` only failed once polling was about to begin.
+
 ## [2.6.0] - 2026-12-28
 
 ### Added

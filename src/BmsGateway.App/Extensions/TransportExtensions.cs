@@ -12,133 +12,119 @@ public static class TransportExtensions
     // Attempts within the sampling window before the breaker judges a controller.
     internal const int BreakerMinimumAttempts = 10;
 
+    /// <summary>
+    /// Registers a connection and a client for every controller in the settings. An IP that is listed more than
+    /// once is only used the first time.
+    /// </summary>
     public static void AddTransports(this IHostApplicationBuilder builder)
     {
         var commSettings = builder.Configuration
             .GetSection(CommunicationOptions.SectionName)
             .Get<CommunicationOptions>() ?? new CommunicationOptions();
 
-        AddVendorTransports(builder, commSettings);
-    }
-
-    private static void AddVendorTransports(IHostApplicationBuilder builder, CommunicationOptions commSettings)
-    {
         var endpoints = builder.Configuration
             .GetSection(BmsOptions.SectionName)
             .Get<BmsOptions>()?
             .Entries
             ?? [];
 
-        HashSet<string> seen = [];
-
-        foreach (var ep in endpoints)
+        foreach (var ep in endpoints.DistinctBy(e => e.Ip))
         {
-            if (seen.Contains(ep.Ip))
-            {
-                continue;
-            }
-            else
-            {
-                seen.Add(ep.Ip);
-            }
-
-            string uriString = ep.BmsType switch
-            {
-                BmsType.Danfoss => $"http://{ep.Ip}/http/xml.cgi",
-                BmsType.EmersonE2 => $"http://{ep.Ip}:14106/JSON-RPC",
-                BmsType.EmersonE3 => $"http://{ep.Ip}/cgi-bin/mgw.cgi",
-                BmsType.Mock => "https://httpbin.org/",
-                _ => throw new NotSupportedException($"Unsupported BMS type: {ep.BmsType}")
-            };
-
-            var httpClient = builder.Services.AddHttpClient(ep.Ip, client =>
-            {
-                client.BaseAddress = new Uri(uriString);
-                client.Timeout = TimeSpan.FromSeconds(commSettings.RequestTimeoutSeconds);
-            })
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-            {
-                PooledConnectionLifetime = commSettings.KeepAlive
-                    ? TimeSpan.FromMinutes(10)
-                    : TimeSpan.Zero,
-                AutomaticDecompression = DecompressionMethods.All,
-                MaxConnectionsPerServer = 1
-            });
-
-            httpClient.AddResilienceHandler("Pipeline", (builder, context) =>
-            {
-                var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();
-                var logger = loggerFactory.CreateLogger($"BmsGateway.Resilience.{ep.Ip}");
-
-                builder.AddRetry(new HttpRetryStrategyOptions
-                {
-                    MaxRetryAttempts = commSettings.RequestRetryCount,
-
-                    // Replaces Polly's built-in delay, whose jitter can shorten the wait as well as lengthen it.
-                    DelayGenerator = args => ValueTask.FromResult<TimeSpan?>(GetRetryDelay(
-                        commSettings,
-                        args.AttemptNumber,
-                        jitter: Random.Shared.NextDouble(),
-                        retryAfter: args.Outcome.Result?.Headers.RetryAfter)),
-
-                    ShouldHandle = args =>
-                    {
-                        if (args.Outcome.Result is HttpResponseMessage response)
-                        {
-                            return ValueTask.FromResult(
-                                (int)response.StatusCode >= 400 && (int)response.StatusCode < 500
-                            );
-                        }
-
-                        return ValueTask.FromResult(args.Outcome.Exception is HttpRequestException);
-                    },
-
-                    OnRetry = args =>
-                    {
-                        logger.LogWarning(
-                            "[{Ip}] Transient failure. Attempt {Attempt} in {Delay}ms. Reason: {Exception}",
-                            ep.Ip, args.AttemptNumber + 1, args.RetryDelay.TotalMilliseconds, args.Outcome.Exception?.Message ?? "Non-success status code");
-                        return ValueTask.CompletedTask;
-                    }
-                });
-
-                builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
-                {
-                    FailureRatio = commSettings.PauseFailureRatio,
-                    SamplingDuration = GetSamplingDuration(commSettings),
-                    MinimumThroughput = BreakerMinimumAttempts,
-                    BreakDuration = TimeSpan.FromSeconds(commSettings.CircuitBreakDurationSeconds),
-
-                    // Anything but a complete, successful response counts. Overloaded controllers usually stop
-                    // answering, which arrives here as a cancellation caused by HttpClient.Timeout. A shutdown
-                    // looks the same, but counting it is harmless because the process is ending.
-                    ShouldHandle = args => ValueTask.FromResult(
-                        args.Outcome.Exception is not null ||
-                        args.Outcome.Result is { StatusCode: >= HttpStatusCode.BadRequest }),
-
-                    OnOpened = args =>
-                    {
-                        logger.LogError(
-                            "[{Ip}] CIRCUIT BREAKER OPENED! Halting traffic for {BreakDuration} seconds.",
-                            ep.Ip, args.BreakDuration.TotalSeconds);
-                        return ValueTask.CompletedTask;
-                    },
-                    OnClosed = _ =>
-                    {
-                        logger.LogInformation("[{Ip}] Circuit breaker closed. Normal operation resumed.", ep.Ip);
-                        return ValueTask.CompletedTask;
-                    },
-                    OnHalfOpened = _ =>
-                    {
-                        logger.LogInformation("[{Ip}] Circuit breaker half-opened. Testing next request.", ep.Ip);
-                        return ValueTask.CompletedTask;
-                    }
-                });
-            });
-
-            // Added last, so it runs inside the breaker.
-            httpClient.AddHttpMessageHandler(() => new ResponseBufferingHandler());
+            builder.Services.AddDevice(ep, commSettings);
         }
+    }
+
+    /// <summary>Registers an HTTP client named after the IP, with the protections against overload.</summary>
+    internal static void AddHttpController(
+        this IServiceCollection services, string ip, string url, CommunicationOptions commSettings)
+    {
+        var httpClient = services.AddHttpClient(ip, client =>
+        {
+            client.BaseAddress = new Uri(url);
+            client.Timeout = TimeSpan.FromSeconds(commSettings.RequestTimeoutSeconds);
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = commSettings.KeepAlive
+                ? TimeSpan.FromMinutes(10)
+                : TimeSpan.Zero,
+            AutomaticDecompression = DecompressionMethods.All,
+            MaxConnectionsPerServer = 1
+        });
+
+        httpClient.AddResilienceHandler("Pipeline", (builder, context) =>
+        {
+            var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();
+            var logger = loggerFactory.CreateLogger($"BmsGateway.Resilience.{ip}");
+
+            builder.AddRetry(new HttpRetryStrategyOptions
+            {
+                MaxRetryAttempts = commSettings.RequestRetryCount,
+
+                // Replaces Polly's built-in delay, whose jitter can shorten the wait as well as lengthen it.
+                DelayGenerator = args => ValueTask.FromResult<TimeSpan?>(GetRetryDelay(
+                    commSettings,
+                    args.AttemptNumber,
+                    jitter: Random.Shared.NextDouble(),
+                    retryAfter: args.Outcome.Result?.Headers.RetryAfter)),
+
+                ShouldHandle = args =>
+                {
+                    if (args.Outcome.Result is HttpResponseMessage response)
+                    {
+                        return ValueTask.FromResult(
+                            (int)response.StatusCode >= 400 && (int)response.StatusCode < 500
+                        );
+                    }
+
+                    return ValueTask.FromResult(args.Outcome.Exception is HttpRequestException);
+                },
+
+                OnRetry = args =>
+                {
+                    logger.LogWarning(
+                        "[{Ip}] Transient failure. Attempt {Attempt} in {Delay}ms. Reason: {Exception}",
+                        ip, args.AttemptNumber + 1, args.RetryDelay.TotalMilliseconds, args.Outcome.Exception?.Message ?? "Non-success status code");
+                    return ValueTask.CompletedTask;
+                }
+            });
+
+            builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+            {
+                FailureRatio = commSettings.PauseFailureRatio,
+                SamplingDuration = GetSamplingDuration(commSettings),
+                MinimumThroughput = BreakerMinimumAttempts,
+                BreakDuration = TimeSpan.FromSeconds(commSettings.CircuitBreakDurationSeconds),
+
+                // Anything but a complete, successful response counts. Overloaded controllers usually stop
+                // answering, which arrives here as a cancellation caused by HttpClient.Timeout. A shutdown
+                // looks the same, but counting it is harmless because the process is ending.
+                ShouldHandle = args => ValueTask.FromResult(
+                    args.Outcome.Exception is not null ||
+                    args.Outcome.Result is { StatusCode: >= HttpStatusCode.BadRequest }),
+
+                OnOpened = args =>
+                {
+                    logger.LogError(
+                        "[{Ip}] CIRCUIT BREAKER OPENED! Halting traffic for {BreakDuration} seconds.",
+                        ip, args.BreakDuration.TotalSeconds);
+                    return ValueTask.CompletedTask;
+                },
+                OnClosed = _ =>
+                {
+                    logger.LogInformation("[{Ip}] Circuit breaker closed. Normal operation resumed.", ip);
+                    return ValueTask.CompletedTask;
+                },
+                OnHalfOpened = _ =>
+                {
+                    logger.LogInformation("[{Ip}] Circuit breaker half-opened. Testing next request.", ip);
+                    return ValueTask.CompletedTask;
+                }
+            });
+        });
+
+        // Added last, so it runs inside the breaker.
+        httpClient.AddHttpMessageHandler(() => new ResponseBufferingHandler());
     }
 
     /// <summary>

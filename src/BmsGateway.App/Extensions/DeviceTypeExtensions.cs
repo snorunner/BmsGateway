@@ -1,0 +1,72 @@
+using BmsGateway.App.Options;
+using BmsGateway.Storage.Telemetry;
+using BmsGateway.Transport.Abstractions;
+using BmsGateway.Transport.Clients;
+using BmsGateway.Transport.Http;
+
+namespace BmsGateway.App.Extensions;
+
+/// <summary>
+/// Everything that differs per device type. To add one, add it to <see cref="BmsType"/> and register its
+/// connection and its <see cref="IBmsClient"/> here, with the IP as the key.
+/// </summary>
+internal static class DeviceTypeExtensions
+{
+    public static void AddDevice(this IServiceCollection services, BmsRecord entry, CommunicationOptions settings)
+    {
+        switch (entry.BmsType)
+        {
+            case BmsType.Danfoss:
+                services.AddDanfoss(entry.Ip, settings);
+                break;
+            case BmsType.EmersonE2:
+                services.AddEmersonE2(entry.Ip, settings);
+                break;
+            case BmsType.EmersonE3:
+                services.AddEmersonE3(entry.Ip, settings);
+                break;
+            default:
+                throw new NotSupportedException($"Unsupported BMS type: {entry.BmsType}");
+        }
+    }
+
+    private static void AddDanfoss(this IServiceCollection services, string ip, CommunicationOptions settings)
+    {
+        services.AddHttpController(ip, $"http://{ip}/http/xml.cgi", settings);
+        services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new DanfossDeviceClient(
+            transport: CreateHttpTransport(sp, ip, settings),
+            deviceIp: ip,
+            dbReader: sp.GetRequiredService<DbReader>()));
+    }
+
+    private static void AddEmersonE2(this IServiceCollection services, string ip, CommunicationOptions settings)
+    {
+        services.AddHttpController(ip, $"http://{ip}:14106/JSON-RPC", settings);
+        services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new E2DeviceClient(
+            transport: CreateHttpTransport(sp, ip, settings),
+            deviceIp: ip,
+            dbReader: sp.GetRequiredService<DbReader>()));
+    }
+
+    private static void AddEmersonE3(this IServiceCollection services, string ip, CommunicationOptions settings)
+    {
+        var url = $"http://{ip}/cgi-bin/mgw.cgi";
+
+        services.AddHttpController(ip, url, settings);
+        services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new E3DeviceClient(
+            transport: CreateHttpTransport(sp, ip, settings),
+            deviceIp: ip,
+            dbReader: sp.GetRequiredService<DbReader>(),
+            transportEndpoint: url));
+    }
+
+    // Not a service of its own: the container would then dispose it at shutdown, while the polling loop that
+    // uses it may still be finishing.
+    private static HttpTransport CreateHttpTransport(IServiceProvider services, string ip, CommunicationOptions settings) =>
+        new(
+            clientFactory: services.GetRequiredService<IHttpClientFactory>(),
+            httpClientName: ip,
+            requestDelay: settings.RequestDelaySeconds,
+            breakDelay: settings.CircuitBreakDurationSeconds,
+            logger: services.GetRequiredService<ILogger<HttpTransport>>());
+}
