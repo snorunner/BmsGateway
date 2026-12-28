@@ -22,6 +22,8 @@ The application achieves this via individually-managed connections to BMS endpoi
 ## Appsettings
 Note: all appsettings are case-sensitive.
 
+The program does not start if a setting is outside the limits below. The log says which one.
+
 ### Logger
 - MinimumLevel `string`: The minimum level to allow into the logs. Options are:
     - `Debug`

@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 namespace BmsGateway.App.Options;
 
-public class RuntimeOptions
+public class RuntimeOptions : IValidatableObject
 {
     public const string SectionName = "Runtime";
 
@@ -13,4 +13,15 @@ public class RuntimeOptions
 
     [Required]
     public List<int> NextShutdownDay { get; set; } = [];
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        // The rest of this section has no effect when the maximum runtime is off.
+        if (UseMaximumRuntime && NextShutdownDay.Any(day => day is < 1 or > 28))
+        {
+            yield return new ValidationResult(
+                $"The {nameof(NextShutdownDay)} values must be between 1 and 28.",
+                [nameof(NextShutdownDay)]);
+        }
+    }
 }

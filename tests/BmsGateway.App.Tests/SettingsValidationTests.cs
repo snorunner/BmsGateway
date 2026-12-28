@@ -1,0 +1,179 @@
+using System.Text;
+using BmsGateway.App.Extensions;
+using BmsGateway.App.Options;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BmsGateway.App.Tests;
+
+/// <summary>
+/// Invalid settings must stop the host before any worker runs, because the workers start polling at once.
+/// The host contains only the settings and a stand-in worker, so nothing reaches the network.
+/// </summary>
+public sealed class SettingsValidationTests
+{
+    private const string ValidSettings = """
+        {
+          "Logger": { "MinimumLevel": "Information", "FilePath": "logs/app.log", "FileSizeLimitBytes": 1000000, "RetainedFileCountLimit": 3 },
+          "Azure": {
+            "TenantId": "tenant", "ClientId": "client", "DeviceId": "device", "ScopeId": "scope",
+            "SecretName": "secret", "VaultName": "vault", "CertificateSubject": "subject", "UseZstdBase64Compression": true
+          },
+          "Communication": {
+            "KeepAlive": false, "RequestDelaySeconds": 1, "RequestTimeoutSeconds": 15,
+            "RequestRetryCount": 2, "PauseFailureRatio": 0.8, "CircuitBreakDurationSeconds": 1800
+          },
+          "Bms": {
+            "Entries": [
+              { "Ip": "192.0.2.1", "BmsType": "Danfoss" },
+              { "Ip": "192.0.2.2", "BmsType": "EmersonE2" }
+            ]
+          },
+          "Runtime": { "UseMaximumRuntime": true, "MaxRuntimeHours": 1000, "NextShutdownDay": [5, 28] }
+        }
+        """;
+
+    private static async Task<(Exception? Error, bool WorkerStarted, string Log)> StartAsync(
+        string json,
+        params (string Key, string? Value)[] overrides)
+    {
+        var worker = new FakeWorker();
+        var log = new CapturingLoggerProvider();
+
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json)));
+        builder.Configuration.AddInMemoryCollection(overrides.ToDictionary(o => o.Key, o => o.Value));
+        builder.Logging.AddProvider(log);
+        builder.AddSettings();
+        builder.Services.AddSingleton<IHostedService>(worker);
+
+        using var host = builder.Build();
+        var error = await Record.ExceptionAsync(() => host.StartAsync());
+
+        if (error is null)
+            await host.StopAsync();
+
+        return (error, worker.Started, log.Text);
+    }
+
+    private static async Task AssertRefusedAsync(string setting, params (string Key, string? Value)[] overrides)
+    {
+        var (error, workerStarted, log) = await StartAsync(ValidSettings, overrides);
+
+        Assert.IsType<OptionsValidationException>(error);
+        Assert.Contains(setting, error.Message);
+        Assert.False(workerStarted);
+
+        // Program.cs does not log the exception itself, so the host has to.
+        Assert.Contains(setting, log);
+    }
+
+    [Theory]
+    [InlineData("Communication:RequestDelaySeconds", "0")]
+    [InlineData("Communication:RequestDelaySeconds", "-1")]
+    [InlineData("Communication:RequestTimeoutSeconds", "0")]
+    [InlineData("Communication:RequestRetryCount", "-3")]
+    [InlineData("Communication:PauseFailureRatio", "0")]
+    [InlineData("Communication:PauseFailureRatio", "9")]
+    [InlineData("Communication:CircuitBreakDurationSeconds", "0")]
+    [InlineData("Logger:FilePath", "")]
+    [InlineData("Logger:FileSizeLimitBytes", "0")]
+    [InlineData("Logger:RetainedFileCountLimit", "0")]
+    [InlineData("Azure:DeviceId", "")]
+    [InlineData("Runtime:MaxRuntimeHours", "-1")]
+    public Task A_value_outside_its_limits_is_refused(string key, string value) =>
+        AssertRefusedAsync(key.Split(':')[^1], (key, value));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("controller")]
+    [InlineData("http://192.0.2.2")]
+    [InlineData("192.0.2.2:80")]
+    [InlineData("192.0.2.256")]
+    [InlineData("::1")]
+    [InlineData("192.0.2")] // Read as 192.0.0.2.
+    [InlineData("192.0.2.010")] // Read as octal, so 192.0.2.8.
+    [InlineData(" 192.0.2.1")] // Would get past the check for duplicate IPs.
+    public Task An_invalid_ip_is_refused(string ip) =>
+        AssertRefusedAsync("Entries[1]", ("Bms:Entries:1:Ip", ip));
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("29")]
+    [InlineData("-5")]
+    public Task An_invalid_shutdown_day_is_refused(string day) =>
+        AssertRefusedAsync("NextShutdownDay", ("Runtime:NextShutdownDay:1", day));
+
+    [Fact]
+    public async Task Shutdown_days_are_ignored_when_maximum_runtime_is_off()
+    {
+        var (error, workerStarted, _) = await StartAsync(
+            ValidSettings, ("Runtime:UseMaximumRuntime", "false"), ("Runtime:NextShutdownDay:1", "31"));
+
+        Assert.Null(error);
+        Assert.True(workerStarted);
+    }
+
+    [Theory]
+    [InlineData(ValidSettings)]
+    [InlineData("{}")]
+    [InlineData("""{ "Bms": { "Entries": [] }, "Runtime": { "UseMaximumRuntime": true, "NextShutdownDay": [] } }""")]
+    public async Task Valid_and_omitted_settings_are_accepted(string json)
+    {
+        var (error, workerStarted, _) = await StartAsync(json);
+
+        Assert.Null(error);
+        Assert.True(workerStarted);
+    }
+
+    [Theory]
+    [InlineData("Communication:RequestDelaySeconds", "1")]
+    [InlineData("Communication:RequestRetryCount", "1")]
+    [InlineData("Communication:PauseFailureRatio", "0.01")]
+    [InlineData("Communication:PauseFailureRatio", "1")]
+    [InlineData("Runtime:MaxRuntimeHours", "0")]
+    [InlineData("Runtime:NextShutdownDay:0", "1")]
+    public async Task A_value_at_its_limit_is_accepted(string key, string value)
+    {
+        var (error, _, _) = await StartAsync(ValidSettings, (key, value));
+
+        Assert.Null(error);
+    }
+
+    private sealed class FakeWorker : IHostedService
+    {
+        public bool Started { get; private set; }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            Started = true;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider, ILogger
+    {
+        private readonly StringBuilder _text = new();
+
+        public string Text => _text.ToString();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            _text.AppendLine($"{formatter(state, exception)} {exception}");
+
+        public void Dispose()
+        {
+        }
+    }
+}
