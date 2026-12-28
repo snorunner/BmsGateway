@@ -1,0 +1,61 @@
+# BmsGateway
+
+.NET 10 worker that polls building management controllers (Emerson E2/E3, Danfoss) over HTTP, stores readings in SQLite, and sends them to Azure IoT Hub. The protocols are reverse engineered from web interfaces and partial manuals. Production runs on Windows; the code must also build and run on Linux.
+
+## Safety: do not overload the controllers
+
+The endpoints are old industrial controllers that fail under load. This outranks speed, throughput and code style.
+
+- **Never run the app (`dotnet run`) or send requests to a controller without the user's explicit approval.** The app starts polling every IP in `appsettings.json` immediately. Verify with tests and fakes instead.
+- Tests must never contact a real controller, Azure, or any other network host.
+- Ask before changing anything that could increase load. The current protections are:
+  - one connection per controller (`MaxConnectionsPerServer = 1`), and one handler per IP
+  - sequential commands per controller, with new ones queued only when the queue is empty (`BmsHandler`)
+  - a delay after every request, including failed ones (`HttpTransport`)
+  - limited retries with exponential backoff, and a circuit breaker (`TransportExtensions`)
+  - E2 multi-property reads split into chunks of 35 (`E2DeviceClient`)
+- Do not "clean up" odd protocol code, such as hardcoded indices, unusual encoding or field order, without evidence. It probably matches real device behaviour. Ask if the reason is unclear.
+
+## Commands
+
+```powershell
+dotnet build BmsGateway.slnx
+dotnet test BmsGateway.slnx
+dotnet test tests/BmsGateway.Cloud.Tests
+```
+
+`BmsGateway.Transport.Tests` currently contains no active tests, so a passing run says nothing about the transport layer.
+
+## Layout
+
+- `src/BmsGateway.App`: host, DI registration (`Extensions/`), options, background workers
+- `src/BmsGateway.Transport`: HTTP transport, protocols, device clients, polling handlers
+- `src/BmsGateway.Cloud`: Azure provisioning, IoT Hub client, certificates, device key storage
+- `src/BmsGateway.Storage`: SQLite telemetry
+- `tests/`: xUnit, one project per source project
+
+## Code
+
+- Get dependencies through constructors and register them in `src/BmsGateway.App/Extensions`. Do not construct services inside factories or other services.
+- Package versions go in `Directory.Packages.props`; `.csproj` files reference packages without a version.
+- Guard platform-specific APIs with `OperatingSystem.IsWindows()` or `[SupportedOSPlatform]`, and provide an alternative for other systems.
+- Pass `CancellationToken` through async calls.
+- Behaviour changes need tests. Record notable changes in `CHANGELOG.md` under `[Unreleased]`.
+
+## Secrets
+
+- Never commit or print secrets, certificates, or the contents of a real `appsettings.json`. The untracked one in the repository root is local configuration: leave it alone.
+- Never log a `DeviceProvisioningResult`: its generated `ToString()` includes the device key.
+- `SecureDeviceProvisioningStore` stores the device key: DPAPI (`CurrentUser`) on Windows, AES-256-GCM with a key file elsewhere.
+- `JsonDeviceProvisioningStore` (ROT13) is kept only to read and upgrade old files. Do not use it for anything new.
+
+## Git
+
+- Work on a branch. Never commit to `master` or merge into it; the user does that.
+- Do not push unless asked.
+- Stage files by name instead of using `git add .` or `git add -A`.
+- Write commit subjects that say what changed, for example `Encrypt the stored device key with DPAPI`. The older `update to x.y.z` style is not required.
+
+## Working with the user
+
+The user is new to Claude Code. Briefly explain decisions, and state clearly what was not tested.
