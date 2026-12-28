@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - `MaxRuntimeHours`: 1 to 1000 while `UseMaximumRuntime` is on. 0 no longer means that the setting is ignored.
 - Old telemetry is now deleted per value, 3 days after a controller last reported it, instead of deleting everything every 3 days. This runs shortly after startup and before each full frame.
 - Device lists that could not be read or stored are now requested again after 10 minutes, then after 20, 40 and so on, up to the normal 6 hours (Emerson) or 2 hours (Danfoss).
+- A missing certificate no longer stops the program. It logs a warning, keeps polling, and keeps sending to Azure if a device key is stored. A certificate installed later is found without a restart. The `E004` error file is therefore no longer written for a missing certificate.
 
 ### Fixed
 - Polling of most data could stop for up to 6 hours after each database cleanup, because the cleanup also deleted the device lists.

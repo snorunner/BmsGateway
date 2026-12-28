@@ -164,6 +164,8 @@ After provisioning, the Azure device key is saved encrypted in `Data/cloudpersis
 
 If IoT Hub rejects the stored key, the device is provisioned again automatically, at most once per hour. This also requires the certificate and Key Vault access.
 
+If no certificate is found, the program logs a warning and keeps polling. It can only send to Azure while the stored key works. A certificate installed later is found without a restart.
+
 ### Running natively (cross-platform)
 To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.
 To run the program via CLI, run:
