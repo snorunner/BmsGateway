@@ -12,31 +12,28 @@ namespace BmsGateway.Cloud.Azure;
 
 public sealed class AzureIotDevice : ICloudEdgeDevice
 {
-    private readonly Func<DeviceProvisioningResult, SendMessage> _createClient;
+    private readonly Func<DeviceProvisioningResult, IHubClient> _createClient;
     private readonly TimeProvider _timeProvider;
-    private SendMessage? _sendMessage;
+    private IHubClient? _client;
     private readonly DeviceProvisioningService _deviceProvisioningService;
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
     private readonly ILogger<AzureIotDevice> _logger;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly bool _useCompression;
 
-    /// <summary>Sends one message to the hub the client was created for.</summary>
-    internal delegate Task SendMessage(Message message, CancellationToken ct);
-
     public AzureIotDevice(
         DeviceProvisioningService deviceProvisioningService,
         ILogger<AzureIotDevice> logger,
         bool useCompression,
         TimeProvider? timeProvider = null)
-        : this(deviceProvisioningService, CreateHubClient, logger, useCompression, timeProvider)
+        : this(deviceProvisioningService, provisioning => new HubClient(provisioning), logger, useCompression, timeProvider)
     {
     }
 
     /// <summary>Lets tests replace the IoT Hub client.</summary>
     internal AzureIotDevice(
         DeviceProvisioningService deviceProvisioningService,
-        Func<DeviceProvisioningResult, SendMessage> createClient,
+        Func<DeviceProvisioningResult, IHubClient> createClient,
         ILogger<AzureIotDevice> logger,
         bool useCompression,
         TimeProvider? timeProvider = null)
@@ -52,15 +49,6 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
         if (_stateMachine.CanFire(IotTrigger.Start))
             _stateMachine.Fire(IotTrigger.Start);
-    }
-
-    private static SendMessage CreateHubClient(DeviceProvisioningResult provisioning)
-    {
-        var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
-            provisioning.DeviceId,
-            provisioning.DeviceKey);
-
-        return DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt).SendEventAsync;
     }
 
     private void ConfigureStateMachine()
@@ -92,7 +80,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
             var provisioning = await _deviceProvisioningService.GetOrProvisionAsync(ct);
 
-            _sendMessage = _createClient(provisioning);
+            _client = _createClient(provisioning);
 
             if (_stateMachine.CanFire(IotTrigger.Connect))
                 _stateMachine.Fire(IotTrigger.Connect);
@@ -129,7 +117,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                 {
                     _stateMachine.Fire(IotTrigger.Send);
 
-                    await _sendMessage!(msg, ct);
+                    await _client!.SendAsync(msg, ct);
                     await Task.Delay(TimeSpan.FromMilliseconds(800), _timeProvider, ct);
 
                     _logger.LogInformation("Message sent to Azure IotHub successfully.");
@@ -143,6 +131,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
                     _logger.LogWarning(e, "Azure IoT device failed to send due to an IotHubException. Cooling down. for 3 minutes..");
                     _stateMachine.Fire(IotTrigger.Fault);
+                    await CloseClientAsync();
                     await Task.Delay(TimeSpan.FromSeconds(180), _timeProvider, ct);
                     break;
                 }
@@ -150,6 +139,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                 {
                     _logger.LogError(e, "Unexpected error while sending to Azure. Cooling down for 3 minutes...");
                     _stateMachine.Fire(IotTrigger.Fault);
+                    await CloseClientAsync();
                     await Task.Delay(TimeSpan.FromSeconds(180), _timeProvider, ct);
                     break;
                 }
@@ -158,6 +148,28 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         finally
         {
             _sendLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Closes the client after a failure. IoT Hub allows one connection per device, so an old client that
+    /// reconnects on its own could disconnect the next one.
+    /// </summary>
+    private async Task CloseClientAsync()
+    {
+        var client = _client;
+        _client = null;
+
+        if (client is null)
+            return;
+
+        try
+        {
+            await client.DisposeAsync();
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "The old Azure IoT client could not be closed cleanly.");
         }
     }
 

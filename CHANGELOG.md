@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Danfoss suction groups were requested with the rack and suction IDs swapped, so groups where the two differ, and their circuits, were missing or wrong. Their device keys change: rack 1, suction 2 was stored as `SuctionGroup:suctId1:rackId2` and is now `SuctionGroup:suctId2:rackId1`. Values under the old keys expire within a week.
 - Danfoss lists with exactly one item, such as a site with one HVAC unit or one sensor, were treated as empty, so that item and everything requested for it was missing.
 - Nothing reached Azure anymore once IoT Hub rejected the stored device key, for example after a key rotation or after the device was moved to another hub, until `Data/cloudpersistence.json` was deleted by hand. The device is now provisioned again, at most once per hour, with the current enrollment group key. This requires the certificate and Key Vault access.
+- The connection to IoT Hub is now closed after a failed send. Previously the old client was kept and could reconnect on its own, which could disconnect the new one because IoT Hub allows one connection per device.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

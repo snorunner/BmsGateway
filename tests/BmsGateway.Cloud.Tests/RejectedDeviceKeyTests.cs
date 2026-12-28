@@ -44,11 +44,11 @@ public sealed class RejectedDeviceKeyTests
 
         _device = new AzureIotDevice(
             provisioning,
-            credentials => (_, _) =>
+            credentials => new FakeHubClient(() =>
             {
                 _attempts.Add(credentials);
                 return _hubError(credentials) is { } error ? Task.FromException(error) : Task.CompletedTask;
-            },
+            }),
             NullLogger<AzureIotDevice>.Instance,
             useCompression: false,
             _time);
