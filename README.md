@@ -45,7 +45,8 @@ The program does not start if a setting is outside the limits below. The log say
 - ScopeId `string`: The Azure scope ID.
 - SecretName `string`: The Azure KeyVault secret (the Device Provisioning Service enrollment group key)
 - VaultName `string`: The Azure KeyVault name.
-- CertificateSubject `string`: The x509 pfx certificate subject name.
+- CertificateSubject `string`: The x509 pfx certificate subject name, used to search the certificate stores.
+- CertificatePath `string`: Optional. Full path of a PFX file without a password. It is used before the certificate stores, and its subject is not checked.
 - UseZstdBase64Compression `bool`: When true, telemetry is sent as base-64-encoded, zstandard-compressed strings.
 
 ### Communication
@@ -132,7 +133,12 @@ The program does not start if a setting is outside the limits below. The log say
 
 ### Requirements
 1. `appsettings.json` must exist and be filled out. It is placed in the root folder.
-2. A valid x509 certificate with subject matching the name in the `appsettings.json` file must be in a local folder or installed in the certificate store and marked as exportable.
+2. A valid x509 certificate with its private key. It is looked for in this order, and the first place with a valid one is used:
+    1. the file in `CertificatePath`, if set
+    2. `CurrentUser\My`, for the account running the program
+    3. `WINDOWS` `LocalMachine\My`
+
+   In the stores, the subject must match `CertificateSubject`. If several are valid, the one that expires last is used.
 3. A `Description.json` file must exist in the root folder.
 
 #### Generating a PFX certificate:
@@ -156,6 +162,7 @@ Import-PfxCertificate -FilePath $pfxPath `
                       -CertStoreLocation Cert:\LocalMachine\My `
                       -Exportable
 ```
+Importing into `LocalMachine` requires an administrator, and the account running the program needs read access to the private key. To avoid both, import with `Cert:\CurrentUser\My` while logged in as that account.
 
 ### Stored device key
 After provisioning, the Azure device key is saved encrypted in `Data/cloudpersistence.json`.
@@ -164,7 +171,7 @@ After provisioning, the Azure device key is saved encrypted in `Data/cloudpersis
 
 If IoT Hub rejects the stored key, the device is provisioned again automatically, at most once per hour. This also requires the certificate and Key Vault access.
 
-If no certificate is found, the program logs a warning and keeps polling. It can only send to Azure while the stored key works. A certificate installed later is found without a restart.
+If no valid certificate is found, the program logs a warning and keeps polling. It can only send to Azure while the stored key works. A certificate installed or renewed later is found without a restart.
 
 ### Running natively (cross-platform)
 To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.

@@ -1,8 +1,12 @@
-using System.Collections;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Logging;
+
 namespace BmsGateway.Cloud.Auth;
 
-public class CertificateProvider(IEnumerable<ICertificateSource> sources) : ICertificateProvider
+/// <summary>Returns the certificate of the first source that has a valid one.</summary>
+public class CertificateProvider(
+    IEnumerable<ICertificateSource> sources,
+    ILogger<CertificateProvider>? logger = null) : ICertificateProvider
 {
     public X509Certificate2 GetX509Certificate2()
     {
@@ -14,11 +18,12 @@ public class CertificateProvider(IEnumerable<ICertificateSource> sources) : ICer
                 if (cert != null)
                     return cert;
             }
-            finally
+            catch (Exception e)
             {
-                ;
+                logger?.LogWarning(e, "Could not read certificates from {Source}. Trying the next source.", source.GetType().Name);
             }
         }
+
         throw new InvalidOperationException("No valid certificates were found");
     }
 }

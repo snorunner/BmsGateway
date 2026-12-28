@@ -14,23 +14,13 @@ public class CloudEdgeDeviceFactory
     public CloudEdgeDeviceFactory(
         IOptions<AzureOptions> options,
         ILoggerFactory loggerFactory,
-        IDeviceProvisioningStore store)
+        IDeviceProvisioningStore store,
+        ICertificateProvider certificateProvider)
     {
         _azureOptions = options.Value;
         _loggerFactory = loggerFactory;
         _store = store;
-
-        var certificateSources = new List<ICertificateSource>();
-
-        var devCertPath = Path.Combine(
-            "/home/henry/Projects/BmsGateway/src/BmsGateway.Cloud",
-            "DevelopmentKeys",
-            "CertificateTest.pfx");
-
-        certificateSources.Add(new WinCertStoreCertificateSource(_azureOptions.CertificateSubject, _loggerFactory.CreateLogger<WinCertStoreCertificateSource>()));
-        certificateSources.Add(new PfxFileCertificateSource(devCertPath, _loggerFactory.CreateLogger<PfxFileCertificateSource>()));
-
-        _certificateProvider = new CertificateProvider(certificateSources);
+        _certificateProvider = certificateProvider;
     }
 
     public ICloudEdgeDevice CreateAzure()

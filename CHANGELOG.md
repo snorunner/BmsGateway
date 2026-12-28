@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - `SecureDeviceProvisioningStore`, with tests.
 - `CLAUDE.md`.
+- Optional `CertificatePath` setting in the `Azure` section: a PFX file without a password, used before the certificate stores. It replaces a path that was fixed in the code, so a development machine that relied on that path must now set it.
 
 ### Changed
 - `CloudEdgeDeviceFactory` now receives its provisioning store from dependency injection instead of creating its own.
@@ -28,7 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - `MaxRuntimeHours`: 1 to 1000 while `UseMaximumRuntime` is on. 0 no longer means that the setting is ignored.
 - Old telemetry is now deleted per value, 3 days after a controller last reported it, instead of deleting everything every 3 days. This runs shortly after startup and before each full frame.
 - Device lists that could not be read or stored are now requested again after 10 minutes, then after 20, 40 and so on, up to the normal 6 hours (Emerson) or 2 hours (Danfoss).
-- A missing certificate no longer stops the program. It logs a warning, keeps polling, and keeps sending to Azure if a device key is stored. A certificate installed later is found without a restart. The `E004` error file is therefore no longer written for a missing certificate.
+- A missing or expired certificate no longer stops the program. It logs a warning, keeps polling, and keeps sending to Azure if a device key is stored. A certificate installed or renewed later is found without a restart. The `E004` error file is therefore no longer written for a missing certificate.
+- The certificate is now also looked for in `LocalMachine\My`, as the README describes, when `CurrentUser\My` has no valid one.
 
 ### Fixed
 - Polling of most data could stop for up to 6 hours after each database cleanup, because the cleanup also deleted the device lists.
@@ -37,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Danfoss lists with exactly one item, such as a site with one HVAC unit or one sensor, were treated as empty, so that item and everything requested for it was missing.
 - Nothing reached Azure anymore once IoT Hub rejected the stored device key, for example after a key rotation or after the device was moved to another hub, until `Data/cloudpersistence.json` was deleted by hand. The device is now provisioned again, at most once per hour, with the current enrollment group key. This requires the certificate and Key Vault access.
 - The connection to IoT Hub is now closed after a failed send. Previously the old client was kept and could reconnect on its own, which could disconnect the new one because IoT Hub allows one connection per device.
+- An expired certificate could be chosen over its replacement. Certificates that are expired, not valid yet or without a private key are now skipped, and the one that expires last is used.
+- Certificate dates were compared in the wrong time zone, so a certificate file could be accepted or rejected some hours too early or too late.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

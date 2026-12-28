@@ -27,6 +27,9 @@ public sealed class AzureOptions
     [Required]
     public string CertificateSubject { get; set; } = "my-certificate-subject";
 
+    /// <summary>Optional PFX file without a password. Used before the certificate stores.</summary>
+    public string? CertificatePath { get; set; }
+
     [Required]
     public bool UseZstdBase64Compression { get; set; } = true;
 }

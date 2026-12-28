@@ -1,52 +1,48 @@
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 
 namespace BmsGateway.Cloud.Auth;
 
-public sealed class WinCertStoreCertificateSource : ICertificateSource
+public sealed class WinCertStoreCertificateSource(
+    string certificateSubject,
+    StoreLocation location,
+    ILogger<WinCertStoreCertificateSource> logger,
+    TimeProvider? timeProvider = null) : ICertificateSource
 {
-    private readonly string _subjectName;
-    private readonly ILogger<WinCertStoreCertificateSource> _logger;
-
-    public WinCertStoreCertificateSource(
-        string certificateSubject,
-        ILogger<WinCertStoreCertificateSource> logger)
-    {
-        _subjectName = certificateSubject;
-        _logger = logger;
-
-        _logger.LogInformation("Certificate subject configured as: {Subject}", _subjectName);
-    }
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public X509Certificate2? LoadX509Certificate2()
     {
-        _logger.LogInformation("Opening CurrentUser My certificate store.");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            _logger.LogInformation("Running as: {User}", WindowsIdentity.GetCurrent().Name);
+        // Other systems have no personal store for the whole machine, and opening it fails.
+        if (location == StoreLocation.LocalMachine && !OperatingSystem.IsWindows())
+            return null;
 
-        using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
+        if (OperatingSystem.IsWindows())
+            logger.LogInformation("Running as: {User}", WindowsIdentity.GetCurrent().Name);
+
+        using var store = new X509Store(StoreName.My, location);
         store.Open(OpenFlags.ReadOnly);
 
-        _logger.LogInformation("Store opened. Total certificates found: {Count}", store.Certificates.Count);
-
         var certs = store.Certificates
-            .Find(X509FindType.FindBySubjectName, _subjectName, validOnly: false);
+            .Find(X509FindType.FindBySubjectName, certificateSubject, validOnly: false);
 
-        _logger.LogInformation("Matching certificates found: {Count}", certs.Count);
+        logger.LogInformation(
+            "Certificates matching {Subject} in the {Location} store: {Count}", certificateSubject, location, certs.Count);
 
-        var selected = certs
-            .Cast<X509Certificate2>()
-            .FirstOrDefault();
+        var selected = CertificateValidator.SelectBest(certs, certificateSubject, _timeProvider.GetUtcNow());
 
-        if (selected == null)
+        if (selected != null)
         {
-            _logger.LogWarning("No matching certificate found.");
+            logger.LogInformation(
+                "Using the certificate from the {Location} store that expires on {Expiry:u}.",
+                location, selected.NotAfter.ToUniversalTime());
         }
-        else
+        else if (certs.Count > 0)
         {
-            _logger.LogInformation("Found valid certificate!");
+            logger.LogWarning(
+                "The {Location} store has {Count} certificates matching {Subject}, but none can be used: they are expired, not valid yet, or have no private key.",
+                location, certs.Count, certificateSubject);
         }
 
         return selected;
