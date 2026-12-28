@@ -6,8 +6,8 @@
 
 The endpoints are old industrial controllers that fail under load. This outranks speed, throughput and code style.
 
-- **Never run the app (`dotnet run`) or send requests to a controller without the user's explicit approval.** The app starts polling every IP in `appsettings.json` immediately. Verify with tests and fakes instead.
-- Tests must never contact a real controller, Azure, or any other network host.
+- **Never run the app (`dotnet run`) or send requests to a controller without the user's explicit approval.** The app starts polling every IP in `appsettings.json` immediately. Verify with tests and fakes instead. It is OK, however, if the IPs are all 127.0.0.1 as it is a loopback. This is the ONLY acceptable time to run dotnet run without permission. You may edit the untracked appsettings files to achieve this, but ask for permission first.
+- Tests must never contact a real controller, Azure, or any other network host except localhost (127.0.0.1)
 - Ask before changing anything that could increase load. The current protections are:
   - one connection per controller (`MaxConnectionsPerServer = 1`), and one handler per IP
   - sequential commands per controller, with new ones queued only when the queue is empty (`BmsHandler`)
@@ -56,6 +56,3 @@ dotnet test tests/BmsGateway.Cloud.Tests
 - Stage files by name instead of using `git add .` or `git add -A`.
 - Write commit subjects that say what changed, for example `Encrypt the stored device key with DPAPI`. The older `update to x.y.z` style is not required.
 
-## Working with the user
-
-The user is new to Claude Code. Briefly explain decisions, and state clearly what was not tested.
