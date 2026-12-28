@@ -56,14 +56,14 @@ The program does not start if a setting is outside the limits below. The log say
 - RequestRetryCount `int`: Number of retries for a given request before moving on.
     - The first retry waits at least `RequestDelaySeconds`, and the wait doubles with each further retry. All retries must fit within `RequestTimeoutSeconds`, so fewer may be made.
     - Minimum: 1
-    - Maximum: 5
+    - Maximum: 10
 - RequestTimeoutSeconds `int`: Timeout for HTTP requests, including their retries.
-    - Minimum: 5
+    - Minimum: 1
     - Maximum: 120
 - PauseFailureRatio `double`: The failure:success ratio at which an IP will be paused to allow recovery time. Lower values increase sensitivity.
     - Timeouts, connection errors, incomplete responses and 4XX/5XX responses count as failures. At least 10 requests are needed before an IP can be paused.
-    - Minimum: 0.1
-    - Maximum: 0.9
+    - Minimum: 0.01
+    - Maximum: 1.00 (will only pause if every request fails)
 - CircuitBreakDurationSeconds `int`: The number of seconds to pause polling on an IP after reaching the specified failure ratio.
     - Minimum: 300 (5 minutes)
     - Maximum: 14,400 (4 hours)
@@ -79,8 +79,8 @@ The program does not start if a setting is outside the limits below. The log say
 ### Runtime
 - UseMaximumRuntime `bool`: When false, ignores all other features in this section.
 - MaxRuntimeHours `int`: The maximum amount of time the program is allowed to run before shutting down.
-    - Minimum: 0 (will ignore this setting)
-    - Maximum: 1193 (just under 50 days)
+    - Minimum: 1
+    - Maximum: 1000
 - NextShutdownDay `unique` `Array<int>`: The next day of month the driver will shut down on (UTC).
     - Minimum: 1
     - Maximum: 28

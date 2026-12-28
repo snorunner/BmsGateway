@@ -76,12 +76,12 @@ public sealed class SettingsValidationTests
     [Theory]
     [InlineData("Communication:RequestDelaySeconds", "0")]
     [InlineData("Communication:RequestDelaySeconds", "61")]
-    [InlineData("Communication:RequestTimeoutSeconds", "4")]
+    [InlineData("Communication:RequestTimeoutSeconds", "0")]
     [InlineData("Communication:RequestTimeoutSeconds", "121")]
     [InlineData("Communication:RequestRetryCount", "0")]
-    [InlineData("Communication:RequestRetryCount", "6")]
-    [InlineData("Communication:PauseFailureRatio", "0.09")]
-    [InlineData("Communication:PauseFailureRatio", "0.91")]
+    [InlineData("Communication:RequestRetryCount", "11")]
+    [InlineData("Communication:PauseFailureRatio", "0")]
+    [InlineData("Communication:PauseFailureRatio", "1.01")]
     [InlineData("Communication:CircuitBreakDurationSeconds", "299")]
     [InlineData("Communication:CircuitBreakDurationSeconds", "14401")]
     [InlineData("Logger:FilePath", "")]
@@ -90,8 +90,8 @@ public sealed class SettingsValidationTests
     [InlineData("Logger:RetainedFileCountLimit", "0")]
     [InlineData("Logger:RetainedFileCountLimit", "101")]
     [InlineData("Azure:DeviceId", "")]
-    [InlineData("Runtime:MaxRuntimeHours", "-1")]
-    [InlineData("Runtime:MaxRuntimeHours", "1194")]
+    [InlineData("Runtime:MaxRuntimeHours", "0")]
+    [InlineData("Runtime:MaxRuntimeHours", "1001")]
     public Task A_value_outside_its_limits_is_refused(string key, string value) =>
         AssertRefusedAsync(key.Split(':')[^1], (key, value));
 
@@ -140,7 +140,7 @@ public sealed class SettingsValidationTests
     }
 
     [Theory]
-    [InlineData("Runtime:MaxRuntimeHours", "0")]
+    [InlineData("Runtime:MaxRuntimeHours", "1")]
     [InlineData("Runtime:NextShutdownDay:0", "1")]
     [InlineData("Logger:FileSizeLimitBytes", "100000")]
     [InlineData("Logger:FileSizeLimitBytes", "50000000")]
@@ -155,8 +155,8 @@ public sealed class SettingsValidationTests
 
     /// <summary>The pipeline has limits of its own, which only show when the first request is sent.</summary>
     [Theory]
-    [InlineData("1", "5", "1", "0.1", "300")]
-    [InlineData("60", "120", "5", "0.9", "14400")]
+    [InlineData("1", "1", "1", "0.01", "300")]
+    [InlineData("60", "120", "10", "1", "14400")]
     public async Task Requests_work_with_every_communication_setting_at_its_limit(
         string delay, string timeout, string retries, string ratio, string breakDuration)
     {
@@ -192,7 +192,7 @@ public sealed class SettingsValidationTests
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Runtime:UseMaximumRuntime"] = "true",
-            ["Runtime:MaxRuntimeHours"] = "1193"
+            ["Runtime:MaxRuntimeHours"] = "1000"
         });
         builder.AddSettings();
         builder.Services.AddHostedService<MaximumLifetimeWorker>();

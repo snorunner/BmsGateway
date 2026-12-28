@@ -5,9 +5,6 @@ public class RuntimeOptions : IValidatableObject
 {
     public const string SectionName = "Runtime";
 
-    // Just under 50 days, the longest that Task.Delay supports.
-    internal const int LongestRuntimeHours = 1193;
-
     [Required]
     public bool UseMaximumRuntime { get; set; } = false;
 
@@ -24,10 +21,10 @@ public class RuntimeOptions : IValidatableObject
             yield break;
         }
 
-        if (MaxRuntimeHours is < 0 or > LongestRuntimeHours)
+        if (MaxRuntimeHours is < 1 or > 1000)
         {
             yield return new ValidationResult(
-                $"The field {nameof(MaxRuntimeHours)} must be between 0 and {LongestRuntimeHours}.",
+                $"The field {nameof(MaxRuntimeHours)} must be between 1 and 1000.",
                 [nameof(MaxRuntimeHours)]);
         }
 

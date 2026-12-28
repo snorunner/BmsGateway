@@ -10,15 +10,13 @@ public sealed class CommunicationOptions
     [Range(1, 60)]
     public int RequestDelaySeconds { get; set; } = 2;
 
-    // Giving up too early only sends the next request to a controller that is still busy with this one.
-    [Range(5, 120)]
+    [Range(1, 120)]
     public int RequestTimeoutSeconds { get; set; } = 5;
 
-    [Range(1, 5)]
+    [Range(1, 10)]
     public int RequestRetryCount { get; set; } = 5;
 
-    // At 1.00, a single success would keep a failing controller from being paused.
-    [Range(0.1, 0.9)]
+    [Range(0.01, 1.00)]
     public double PauseFailureRatio { get; set; } = 0.8;
 
     [Range(300, 14_400)]
