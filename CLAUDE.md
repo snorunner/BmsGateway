@@ -44,7 +44,7 @@ dotnet test tests/BmsGateway.Cloud.Tests
 
 ## Secrets
 
-- Never commit or print secrets, certificates, or the contents of a real `appsettings.json`. The untracked one in the repository root is local configuration: leave it alone.
+- Never commit or print secrets, certificates, or the contents of a real `appsettings.json`. The one in the repository root and every `appsettings.Development.json` are local configuration and git-ignored: never track them (`git add -f`), and leave their contents alone unless the user agrees.
 - Never log a `DeviceProvisioningResult`: its generated `ToString()` includes the device key.
 - `SecureDeviceProvisioningStore` stores the device key: DPAPI (`CurrentUser`) on Windows, AES-256-GCM with a key file elsewhere.
 - `JsonDeviceProvisioningStore` (ROT13) is kept only to read and upgrade old files. Do not use it for anything new.
