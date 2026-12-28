@@ -162,6 +162,8 @@ After provisioning, the Azure device key is saved encrypted in `Data/cloudpersis
 - `WINDOWS` It is encrypted with DPAPI for the account running the program. After changing that account or moving to another machine, the device is provisioned again automatically, which requires the certificate and Key Vault access.
 - On other systems it is encrypted with AES-256-GCM. The encryption key is in `Data/cloudpersistence.key`, readable only by the account running the program. Do not copy or back up the two files together.
 
+If IoT Hub rejects the stored key, the device is provisioned again automatically, at most once per hour. This also requires the certificate and Key Vault access.
+
 ### Running natively (cross-platform)
 To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.
 To run the program via CLI, run:

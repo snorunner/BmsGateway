@@ -11,8 +11,6 @@ public sealed class KeyVaultService
     private readonly SecretClient _secretClient;
     private readonly string _secretName;
 
-    private string? _deviceProvisioningEnrollmentGroupKey;
-
     public KeyVaultService(
         ICertificateProvider certificateProvider,
         string keyvaultName,
@@ -38,13 +36,10 @@ public sealed class KeyVaultService
 
     public async Task<string> GetDeviceProvisioningEnrollmentGroupKeyAsync(CancellationToken ct = default)
     {
-        if (String.IsNullOrEmpty(_deviceProvisioningEnrollmentGroupKey))
-        {
-            _logger.LogInformation("Retrieving Azure KeyVault secret for the Device Provisioning enrollment group key.");
-            KeyVaultSecret secret = await _secretClient.GetSecretAsync(name: _secretName, cancellationToken: ct);
-            _deviceProvisioningEnrollmentGroupKey = secret.Value;
-            _logger.LogInformation("Successfully retrieved the Azure KeyVault secret for the Device Provisioning enrollment group key.");
-        }
-        return _deviceProvisioningEnrollmentGroupKey;
+        // Not cached, so that a rotated key is picked up without a restart.
+        _logger.LogInformation("Retrieving Azure KeyVault secret for the Device Provisioning enrollment group key.");
+        KeyVaultSecret secret = await _secretClient.GetSecretAsync(name: _secretName, cancellationToken: ct);
+        _logger.LogInformation("Successfully retrieved the Azure KeyVault secret for the Device Provisioning enrollment group key.");
+        return secret.Value;
     }
 }

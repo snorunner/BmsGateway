@@ -12,18 +12,37 @@ namespace BmsGateway.Cloud.Azure;
 
 public sealed class AzureIotDevice : ICloudEdgeDevice
 {
-    private DeviceClient? _deviceClient;
+    private readonly Func<DeviceProvisioningResult, SendMessage> _createClient;
+    private readonly TimeProvider _timeProvider;
+    private SendMessage? _sendMessage;
     private readonly DeviceProvisioningService _deviceProvisioningService;
     private readonly StateMachine<IotState, IotTrigger> _stateMachine;
     private readonly ILogger<AzureIotDevice> _logger;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly bool _useCompression;
 
+    /// <summary>Sends one message to the hub the client was created for.</summary>
+    internal delegate Task SendMessage(Message message, CancellationToken ct);
+
     public AzureIotDevice(
         DeviceProvisioningService deviceProvisioningService,
         ILogger<AzureIotDevice> logger,
-        bool useCompression)
+        bool useCompression,
+        TimeProvider? timeProvider = null)
+        : this(deviceProvisioningService, CreateHubClient, logger, useCompression, timeProvider)
     {
+    }
+
+    /// <summary>Lets tests replace the IoT Hub client.</summary>
+    internal AzureIotDevice(
+        DeviceProvisioningService deviceProvisioningService,
+        Func<DeviceProvisioningResult, SendMessage> createClient,
+        ILogger<AzureIotDevice> logger,
+        bool useCompression,
+        TimeProvider? timeProvider = null)
+    {
+        _createClient = createClient;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _deviceProvisioningService = deviceProvisioningService;
         _stateMachine = new StateMachine<IotState, IotTrigger>(IotState.Created);
         _logger = logger;
@@ -33,6 +52,15 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
         if (_stateMachine.CanFire(IotTrigger.Start))
             _stateMachine.Fire(IotTrigger.Start);
+    }
+
+    private static SendMessage CreateHubClient(DeviceProvisioningResult provisioning)
+    {
+        var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
+            provisioning.DeviceId,
+            provisioning.DeviceKey);
+
+        return DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt).SendEventAsync;
     }
 
     private void ConfigureStateMachine()
@@ -64,11 +92,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
             var provisioning = await _deviceProvisioningService.GetOrProvisionAsync(ct);
 
-            var auth = new DeviceAuthenticationWithRegistrySymmetricKey(
-                provisioning.DeviceId,
-                provisioning.DeviceKey);
-
-            _deviceClient = DeviceClient.Create(provisioning.AssignedHub, auth, TransportType.Mqtt);
+            _sendMessage = _createClient(provisioning);
 
             if (_stateMachine.CanFire(IotTrigger.Connect))
                 _stateMachine.Fire(IotTrigger.Connect);
@@ -105,24 +129,28 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                 {
                     _stateMachine.Fire(IotTrigger.Send);
 
-                    await _deviceClient!.SendEventAsync(msg, ct);
-                    await Task.Delay(TimeSpan.FromMilliseconds(800), ct);
+                    await _sendMessage!(msg, ct);
+                    await Task.Delay(TimeSpan.FromMilliseconds(800), _timeProvider, ct);
 
                     _logger.LogInformation("Message sent to Azure IotHub successfully.");
                     _stateMachine.Fire(IotTrigger.Success);
                 }
                 catch (IotHubException e)
                 {
+                    // Over MQTT, a wrong key and a deleted or disabled device all look like this.
+                    if (e is UnauthorizedException)
+                        _deviceProvisioningService.ReportRejected();
+
                     _logger.LogWarning(e, "Azure IoT device failed to send due to an IotHubException. Cooling down. for 3 minutes..");
                     _stateMachine.Fire(IotTrigger.Fault);
-                    await Task.Delay(TimeSpan.FromSeconds(180), ct);
+                    await Task.Delay(TimeSpan.FromSeconds(180), _timeProvider, ct);
                     break;
                 }
                 catch (Exception e)
                 {
                     _logger.LogError(e, "Unexpected error while sending to Azure. Cooling down for 3 minutes...");
                     _stateMachine.Fire(IotTrigger.Fault);
-                    await Task.Delay(TimeSpan.FromSeconds(180), ct);
+                    await Task.Delay(TimeSpan.FromSeconds(180), _timeProvider, ct);
                     break;
                 }
             }
