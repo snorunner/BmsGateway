@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Polling of most data could stop for up to 6 hours after each database cleanup, because the cleanup also deleted the device lists.
 - Polling of most data could stop for up to 6 hours when a controller did not answer the first request for its device list.
 - Danfoss suction groups were requested with the rack and suction IDs swapped, so groups where the two differ, and their circuits, were missing or wrong. Their device keys change: rack 1, suction 2 was stored as `SuctionGroup:suctId1:rackId2` and is now `SuctionGroup:suctId2:rackId1`. Values under the old keys expire within a week.
+- Danfoss lists with exactly one item, such as a site with one HVAC unit or one sensor, were treated as empty, so that item and everything requested for it was missing.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

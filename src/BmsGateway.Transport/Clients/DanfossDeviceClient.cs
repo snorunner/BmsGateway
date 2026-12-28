@@ -666,19 +666,24 @@ public sealed class DanfossDeviceClient(
         return InjectedAtNodetypeParse("3", "var_output", response);
     }
 
+    /// <summary>
+    /// The items of a list in a response. The conversion from XML only makes an array of an element that
+    /// repeats, so a list with one item arrives as a single object.
+    /// </summary>
+    private static IEnumerable<JsonObject> GetItems(string subKey, JsonNode data) => data["resp"]?.AsObject()[subKey] switch
+    {
+        JsonArray items => items.OfType<JsonObject>(),
+        JsonObject item => [item],
+        _ => []
+    };
+
     private JsonObject InjectedNodetypeParse(string nodeType, string subKey, JsonNode data)
     {
-        var jsonResponse = data["resp"]?.AsObject() ?? [];
-        var subArr = jsonResponse[subKey] as JsonArray ?? [];
-
         var root = new JsonObject();
         var dataArray = new JsonArray();
 
-        foreach (var entryNode in subArr)
+        foreach (var entry in GetItems(subKey, data))
         {
-            if (entryNode is not JsonObject entry)
-                continue;
-
             var node = entry["node"]?.GetValue<string>() ?? "?";
             var mod = entry["mod"]?.GetValue<string>() ?? "?";
             var point = entry["point"]?.GetValue<string>() ?? "?";
@@ -718,17 +723,11 @@ public sealed class DanfossDeviceClient(
 
     private JsonObject AtParse(string subKey, JsonNode data)
     {
-        var jsonResponse = data["resp"]?.AsObject() ?? [];
-        var subArr = jsonResponse[subKey] as JsonArray ?? [];
-
         var root = new JsonObject();
         var dataArray = new JsonArray();
 
-        foreach (var entryNode in subArr)
+        foreach (var entry in GetItems(subKey, data))
         {
-            if (entryNode is not JsonObject entry)
-                continue;
-
             var nodeType = entry["@nodetype"]?.GetValue<string>() ?? "?";
             var node = entry["@node"]?.GetValue<string>() ?? "?";
             var mod = entry["@mod"]?.GetValue<string>() ?? "?";
@@ -751,17 +750,11 @@ public sealed class DanfossDeviceClient(
 
     private JsonObject SingleAtParse(string subKey, string atKey, JsonNode data)
     {
-        var jsonResponse = data["resp"]?.AsObject() ?? [];
-        var subarr = jsonResponse[subKey] as JsonArray ?? [];
-
         var root = new JsonObject();
         var dataArray = new JsonArray();
 
-        foreach (var entryNode in subarr)
+        foreach (var entry in GetItems(subKey, data))
         {
-            if (entryNode is not JsonObject entry)
-                continue;
-
             var atVal = entry[atKey]?.GetValue<string>() ?? "?";
 
             var normalized = NormalizerService.Normalize(entry);
@@ -781,17 +774,11 @@ public sealed class DanfossDeviceClient(
 
     private JsonObject InjectedAtNodetypeParse(string nodeType, string subKey, JsonNode data)
     {
-        var jsonResponse = data["resp"]?.AsObject() ?? [];
-        var subarr = jsonResponse[subKey] as JsonArray ?? [];
-
         var root = new JsonObject();
         var dataArray = new JsonArray();
 
-        foreach (var entryNode in subarr)
+        foreach (var entry in GetItems(subKey, data))
         {
-            if (entryNode is not JsonObject entry)
-                continue;
-
             var node = entry["@node"]?.GetValue<string>() ?? "?";
             var mod = entry["@mod"]?.GetValue<string>() ?? "?";
             var point = entry["@point"]?.GetValue<string>() ?? "?";
