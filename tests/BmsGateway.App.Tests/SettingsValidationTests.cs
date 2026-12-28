@@ -109,6 +109,44 @@ public sealed class SettingsValidationTests
         AssertRefusedAsync("Entries[1]", ("Bms:Entries:1:Ip", ip));
 
     [Theory]
+    [InlineData("VeederRootTls350", "Port", "0")]
+    [InlineData("VeederRootTls350", "Port", "65536")]
+    [InlineData("VeederRootTls350", "SecurityCode", "12345")]
+    [InlineData("VeederRootTls350", "SecurityCode", "S3CRET7")]
+    [InlineData("VeederRootTls350", "SecurityCode", "S3CRé7")]
+    [InlineData("EmersonE2", "Port", "10001")] // Would be ignored.
+    [InlineData("EmersonE2", "SecurityCode", "S3CRET")]
+    public async Task An_invalid_port_or_security_code_is_refused(string type, string setting, string value)
+    {
+        (string, string?)[] overrides = [("Bms:Entries:1:BmsType", type), ($"Bms:Entries:1:{setting}", value)];
+
+        await AssertRefusedAsync(setting, overrides);
+
+        if (setting == "SecurityCode")
+            Assert.DoesNotContain(value, (await StartAsync(ValidSettings, overrides)).Log);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("1", "")]
+    [InlineData("65535", "12 {}~")]
+    public async Task A_valid_port_and_security_code_are_accepted(string? port, string? securityCode)
+    {
+        var (error, workerStarted, _) = await StartAsync(
+            ValidSettings,
+            ("Bms:Entries:1:BmsType", "VeederRootTls350"),
+            ("Bms:Entries:1:Port", port),
+            ("Bms:Entries:1:SecurityCode", securityCode));
+
+        Assert.Null(error);
+        Assert.True(workerStarted);
+    }
+
+    [Fact]
+    public void The_security_code_is_not_in_the_text_of_an_entry() =>
+        Assert.DoesNotContain("S3CRET", new BmsRecord { SecurityCode = "S3CRET" }.ToString());
+
+    [Theory]
     [InlineData("0")]
     [InlineData("29")]
     [InlineData("-5")]

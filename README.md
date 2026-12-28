@@ -9,7 +9,7 @@
 ## Description
 The BMS Gateway is a .NET 10 edge application designed to run on virtual machines deployed inside commercial facilities. Its primary mission is to:
 
-- Poll local Building Management System (BMS) hardware devices (such as Emerson E2 controllers) over local networks.
+- Poll local Building Management System (BMS) hardware devices (such as Emerson E2 controllers and Veeder-Root tank gauges) over local networks.
 
 - Persist raw telemetry locally into an SQLite database via high-performance bulk operations.
 
@@ -51,14 +51,15 @@ The program does not start if a setting is outside the limits below. The log say
 
 ### Communication
 - KeepAlive `bool`: HTTP keep-alive policy (recommend `false`).
-- RequestDelaySeconds `int`: Number of seconds between HTTP requests, on an IP. 
+- RequestDelaySeconds `int`: Number of seconds between requests, on an IP. 
     - Minimum: 1
     - Maximum: 60
 - RequestRetryCount `int`: Number of retries for a given request before moving on.
     - The first retry waits at least `RequestDelaySeconds`, and the wait doubles with each further retry. All retries must fit within `RequestTimeoutSeconds`, so fewer may be made.
     - Minimum: 1
     - Maximum: 10
-- RequestTimeoutSeconds `int`: Timeout for HTTP requests, including their retries.
+- RequestTimeoutSeconds `int`: Timeout for requests, including their retries.
+    - A Veeder-Root console sends its answer over a serial line. With 1200 baud, that can take about 9 seconds for 16 tanks. Use 15 or more.
     - Minimum: 1
     - Maximum: 120
 - PauseFailureRatio `double`: The failure:success ratio at which an IP will be paused to allow recovery time. Lower values increase sensitivity.
@@ -76,6 +77,11 @@ The program does not start if a setting is outside the limits below. The log say
         - `EmersonE2`
         - `EmersonE3`
         - `Danfoss`
+        - `VeederRootTls350`: a Veeder-Root TLS-350 behind a serial device server. **Work in progress:** built from the manual and never tested with a real console. Do not use it in production yet.
+    - Port `int`: Optional, only for `VeederRootTls350`. The TCP port of the serial device server. The default is 10001.
+        - Minimum: 1
+        - Maximum: 65535
+    - SecurityCode `string`: Optional, only for `VeederRootTls350`. The RS-232 security code of the console, exactly 6 characters. A console that requires one does not answer at all if it is wrong or missing, so it looks offline.
 
 ### Runtime
 - UseMaximumRuntime `bool`: When false, ignores all other features in this section.
@@ -118,6 +124,12 @@ The program does not start if a setting is outside the limits below. The log say
       {
         "Ip": "127.0.0.1",
         "BmsType": "Danfoss"
+      },
+      {
+        "Ip": "127.0.0.2",
+        "BmsType": "VeederRootTls350",
+        "Port": 10001,
+        "SecurityCode": ""
       }
     ]
   },

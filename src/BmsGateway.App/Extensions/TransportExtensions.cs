@@ -2,8 +2,11 @@ using BmsGateway.App.Options;
 using BmsGateway.Transport.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
+using Polly.CircuitBreaker;
+using Polly.Retry;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 
 namespace BmsGateway.App.Extensions;
 
@@ -89,43 +92,91 @@ public static class TransportExtensions
                 }
             });
 
-            builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
-            {
-                FailureRatio = commSettings.PauseFailureRatio,
-                SamplingDuration = GetSamplingDuration(commSettings),
-                MinimumThroughput = BreakerMinimumAttempts,
-                BreakDuration = TimeSpan.FromSeconds(commSettings.CircuitBreakDurationSeconds),
-
-                // Anything but a complete, successful response counts. Overloaded controllers usually stop
-                // answering, which arrives here as a cancellation caused by HttpClient.Timeout. A shutdown
-                // looks the same, but counting it is harmless because the process is ending.
-                ShouldHandle = args => ValueTask.FromResult(
-                    args.Outcome.Exception is not null ||
-                    args.Outcome.Result is { StatusCode: >= HttpStatusCode.BadRequest }),
-
-                OnOpened = args =>
-                {
-                    logger.LogError(
-                        "[{Ip}] CIRCUIT BREAKER OPENED! Halting traffic for {BreakDuration} seconds.",
-                        ip, args.BreakDuration.TotalSeconds);
-                    return ValueTask.CompletedTask;
-                },
-                OnClosed = _ =>
-                {
-                    logger.LogInformation("[{Ip}] Circuit breaker closed. Normal operation resumed.", ip);
-                    return ValueTask.CompletedTask;
-                },
-                OnHalfOpened = _ =>
-                {
-                    logger.LogInformation("[{Ip}] Circuit breaker half-opened. Testing next request.", ip);
-                    return ValueTask.CompletedTask;
-                }
-            });
+            // Overloaded controllers usually stop answering, which arrives here as a cancellation caused by
+            // HttpClient.Timeout.
+            builder.AddCircuitBreaker(CreateBreaker<HttpResponseMessage>(
+                ip, commSettings, logger, isFailure: response => response.StatusCode >= HttpStatusCode.BadRequest));
         });
 
         // Added last, so it runs inside the breaker.
         httpClient.AddHttpMessageHandler(() => new ResponseBufferingHandler());
     }
+
+    /// <summary>
+    /// The name of the pipeline of a TCP controller. <see cref="MetricsTracker"/> takes the IP from it for the
+    /// health status, so it has the same form as the names that HttpClient gives to its pipelines.
+    /// </summary>
+    internal static string GetTcpPipelineName(string ip) => $"{ip}-Pipeline";
+
+    /// <summary>
+    /// Registers the protections against overload for a controller that is reached through a raw TCP connection.
+    /// </summary>
+    internal static void AddTcpController(this IServiceCollection services, string ip, CommunicationOptions commSettings)
+    {
+        services.AddResiliencePipeline<string, byte[]>(GetTcpPipelineName(ip), (builder, context) =>
+        {
+            var loggerFactory = context.ServiceProvider.GetRequiredService<ILoggerFactory>();
+            var logger = loggerFactory.CreateLogger($"BmsGateway.Resilience.{ip}");
+
+            builder.AddRetry(new RetryStrategyOptions<byte[]>
+            {
+                MaxRetryAttempts = commSettings.RequestRetryCount,
+                DelayGenerator = args => ValueTask.FromResult<TimeSpan?>(GetRetryDelay(
+                    commSettings,
+                    args.AttemptNumber,
+                    jitter: Random.Shared.NextDouble())),
+
+                // Only if there was no connection. After that, the controller may already be working on the command.
+                ShouldHandle = args => ValueTask.FromResult(args.Outcome.Exception is SocketException),
+
+                OnRetry = args =>
+                {
+                    logger.LogWarning(
+                        "[{Ip}] Could not connect. Attempt {Attempt} in {Delay}ms. Reason: {Exception}",
+                        ip, args.AttemptNumber + 1, args.RetryDelay.TotalMilliseconds, args.Outcome.Exception?.Message);
+                    return ValueTask.CompletedTask;
+                }
+            });
+
+            // The transport only returns complete answers, so there are no failed results, only exceptions.
+            builder.AddCircuitBreaker(CreateBreaker<byte[]>(ip, commSettings, logger, isFailure: _ => false));
+        });
+    }
+
+    /// <summary>
+    /// Stops all traffic to a controller after too many failures. Anything but a complete, successful response
+    /// counts. A shutdown looks like a timeout, but counting it is harmless because the process is ending.
+    /// </summary>
+    private static CircuitBreakerStrategyOptions<T> CreateBreaker<T>(
+        string ip, CommunicationOptions commSettings, ILogger logger, Func<T, bool> isFailure) => new()
+    {
+        FailureRatio = commSettings.PauseFailureRatio,
+        SamplingDuration = GetSamplingDuration(commSettings),
+        MinimumThroughput = BreakerMinimumAttempts,
+        BreakDuration = TimeSpan.FromSeconds(commSettings.CircuitBreakDurationSeconds),
+
+        ShouldHandle = args => ValueTask.FromResult(
+            args.Outcome.Exception is not null ||
+            args.Outcome.Result is { } result && isFailure(result)),
+
+        OnOpened = args =>
+        {
+            logger.LogError(
+                "[{Ip}] CIRCUIT BREAKER OPENED! Halting traffic for {BreakDuration} seconds.",
+                ip, args.BreakDuration.TotalSeconds);
+            return ValueTask.CompletedTask;
+        },
+        OnClosed = _ =>
+        {
+            logger.LogInformation("[{Ip}] Circuit breaker closed. Normal operation resumed.", ip);
+            return ValueTask.CompletedTask;
+        },
+        OnHalfOpened = _ =>
+        {
+            logger.LogInformation("[{Ip}] Circuit breaker half-opened. Testing next request.", ip);
+            return ValueTask.CompletedTask;
+        }
+    };
 
     /// <summary>
     /// Doubles the configured request delay for each retry, plus up to 25% so that controllers are not retried in step.

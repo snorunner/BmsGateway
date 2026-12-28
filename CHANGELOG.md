@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Work in progress:** Veeder-Root TLS-350 consoles behind a serial device server, with the type `VeederRootTls350`. Tank inventory, tank status, active alarms and liquid sensors are read once per minute, and the software version, units and product labels every 6 hours. Only commands that read are ever sent. Built from the manual and never tested with a real console, so do not use it in production yet.
+- Optional `Port` and `SecurityCode` for each entry in `Bms`. They are refused for types that do not use them.
+
 ### Changed
 - The pause after each request and the rest after a circuit break moved from `HttpTransport` to `PacedTransport`, so that connections other than HTTP can use them. Nothing changes for existing controllers.
 - Each device type is now registered in one place, `DeviceTypeExtensions`.
-- The unfinished types `Mock` and `VeederRoot` are now both refused before anything starts. Previously `Mock` only failed once polling was about to begin.
+- The unfinished type `Mock` is now refused before anything starts. Previously it only failed once polling was about to begin.
+- The unfinished type `VeederRoot` is replaced by `VeederRootTls350`.
 
 ## [2.6.0] - 2026-12-28
 

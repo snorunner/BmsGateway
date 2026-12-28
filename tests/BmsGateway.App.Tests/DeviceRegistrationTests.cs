@@ -89,14 +89,12 @@ public sealed class DeviceRegistrationTests : IDisposable
         Assert.IsType<E2DeviceClient>(host.Services.GetRequiredKeyedService<IBmsClient>("192.0.2.2"));
     }
 
-    [Theory]
-    [InlineData("Mock")]
-    [InlineData("VeederRoot")]
-    public void A_type_without_a_client_is_refused_at_startup(string type)
+    [Fact]
+    public void A_type_without_a_client_is_refused_at_startup()
     {
-        var error = Assert.Throws<NotSupportedException>(() => CreateBuilder((Ip, type)).AddTransports());
+        var error = Assert.Throws<NotSupportedException>(() => CreateBuilder((Ip, "Mock")).AddTransports());
 
-        Assert.Contains(type, error.Message);
+        Assert.Contains("Mock", error.Message);
     }
 
     [Fact]

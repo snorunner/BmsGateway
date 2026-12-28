@@ -1,6 +1,6 @@
 # BmsGateway
 
-.NET 10 worker that polls building management controllers (Emerson E2/E3, Danfoss) over HTTP, stores readings in SQLite, and sends them to Azure IoT Hub. The protocols are reverse engineered from web interfaces and partial manuals. Production runs on Windows; the code must also build and run on Linux.
+.NET 10 worker that polls building management controllers (Emerson E2/E3, Danfoss) over HTTP and Veeder-Root tank gauges over serial-to-TCP, stores readings in SQLite, and sends them to Azure IoT Hub. The protocols are reverse engineered from web interfaces and partial manuals. Production runs on Windows; the code must also build and run on Linux.
 
 ## Safety: do not overload the controllers
 
@@ -10,11 +10,14 @@ The endpoints are old industrial controllers that fail under load. This outranks
 - Tests must never contact a real controller, Azure, or any other network host except localhost (127.0.0.1)
 - What matters for load is that a controller gets one command at a time, with a pause after each response. A few extra commands within those rules are fine.
 - Ask before changing anything that could increase load. The current protections are:
-  - one connection per controller (`MaxConnectionsPerServer = 1`), and one handler per IP
+  - one connection per controller (`MaxConnectionsPerServer = 1`, or one connection per command in `TcpTransport`), and one handler per IP
   - sequential commands per controller, with new ones queued only when the queue is empty (`BmsHandler`)
-  - a delay after every request, including failed ones (`HttpTransport`), and at least the same delay before every retry (`TransportExtensions`)
+  - a delay after every request, including failed ones (`PacedTransport`), and at least the same delay before every retry (`TransportExtensions`)
   - limited retries with exponential backoff, and a circuit breaker that counts anything but a complete, successful response as a failure (`TransportExtensions`). Timeouts, 5XX and incomplete responses are not retried
   - E2 multi-property reads split into chunks of 35 (`E2DeviceClient`)
+  - Veeder-Root readings at most once per minute (`VeederRootDeviceClient`)
+- Veeder-Root support is work in progress: built from the manual and never tested with a real console. Remove this line and the notes in the README and changelog once it is.
+- **Only send Veeder-Root commands that read, which start with `i`.** With an `s`, the same numbers change settings, start leak tests or erase data. `VeederRootReport` is the complete list of allowed commands.
 - Do not "clean up" odd protocol code, such as hardcoded indices, unusual encoding or field order, without evidence. It probably matches real device behaviour. Ask if the reason is unclear.
 
 ## Commands
@@ -33,14 +36,14 @@ The local `Data/database.db` is only a test copy. Its data may be deleted withou
 ## Layout
 
 - `src/BmsGateway.App`: host, DI registration (`Extensions/`), options, background workers
-- `src/BmsGateway.Transport`: HTTP transport, protocols, device clients, polling handlers
+- `src/BmsGateway.Transport`: HTTP and TCP transports, protocols, device clients, polling handlers
 - `src/BmsGateway.Cloud`: Azure provisioning, IoT Hub client, certificates, device key storage
 - `src/BmsGateway.Storage`: SQLite telemetry
 - `tests/`: xUnit, one project per source project
 
 ## Code
 
-- Get dependencies through constructors and register them in `src/BmsGateway.App/Extensions`. Do not construct services inside factories or other services.
+- Get dependencies through constructors and register them in `src/BmsGateway.App/Extensions`. Do not construct services inside factories or other services. A new device type is registered in `DeviceTypeExtensions`.
 - Package versions go in `Directory.Packages.props`; `.csproj` files reference packages without a version.
 - Guard platform-specific APIs with `OperatingSystem.IsWindows()` or `[SupportedOSPlatform]`, and provide an alternative for other systems.
 - Pass `CancellationToken` through async calls.

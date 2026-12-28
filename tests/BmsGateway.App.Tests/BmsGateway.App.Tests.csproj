@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Include="..\BmsGateway.Storage.Tests\TempDatabase.cs" Link="TempDatabase.cs" />
+    <Compile Include="..\BmsGateway.Transport.Tests\FakeConsole.cs" Link="FakeConsole.cs" />
   </ItemGroup>
 
   <ItemGroup>

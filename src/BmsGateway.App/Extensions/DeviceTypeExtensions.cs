@@ -3,6 +3,10 @@ using BmsGateway.Storage.Telemetry;
 using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Clients;
 using BmsGateway.Transport.Http;
+using BmsGateway.Transport.Protocols;
+using BmsGateway.Transport.Tcp;
+using Polly.Registry;
+using System.Net;
 
 namespace BmsGateway.App.Extensions;
 
@@ -12,6 +16,8 @@ namespace BmsGateway.App.Extensions;
 /// </summary>
 internal static class DeviceTypeExtensions
 {
+    private const int VeederRootDefaultPort = 10001;
+
     public static void AddDevice(this IServiceCollection services, BmsRecord entry, CommunicationOptions settings)
     {
         switch (entry.BmsType)
@@ -24,6 +30,9 @@ internal static class DeviceTypeExtensions
                 break;
             case BmsType.EmersonE3:
                 services.AddEmersonE3(entry.Ip, settings);
+                break;
+            case BmsType.VeederRootTls350:
+                services.AddVeederRootTls350(entry, settings);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported BMS type: {entry.BmsType}");
@@ -58,6 +67,25 @@ internal static class DeviceTypeExtensions
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
             transportEndpoint: url));
+    }
+
+    private static void AddVeederRootTls350(
+        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings)
+    {
+        var ip = entry.Ip;
+
+        services.AddTcpController(ip, settings);
+        services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new VeederRootDeviceClient(
+            transport: new TcpTransport(
+                endpoint: new IPEndPoint(IPAddress.Parse(ip), entry.Port ?? VeederRootDefaultPort),
+                timeout: TimeSpan.FromSeconds(settings.RequestTimeoutSeconds),
+                requestDelay: settings.RequestDelaySeconds,
+                breakDelay: settings.CircuitBreakDurationSeconds,
+                pipeline: sp.GetRequiredService<ResiliencePipelineProvider<string>>()
+                    .GetPipeline<byte[]>(TransportExtensions.GetTcpPipelineName(ip)),
+                logger: sp.GetRequiredService<ILogger<TcpTransport>>()),
+            protocol: new VeederRootProtocol(entry.SecurityCode),
+            logger: sp.GetRequiredService<ILogger<VeederRootDeviceClient>>()));
     }
 
     // Not a service of its own: the container would then dispose it at shutdown, while the polling loop that
