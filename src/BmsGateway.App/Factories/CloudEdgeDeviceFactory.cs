@@ -3,7 +3,6 @@ using BmsGateway.App.Options;
 using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Cloud.Azure;
 using BmsGateway.Cloud.Auth;
-using BmsGateway.Cloud.Persistence.Json;
 namespace BmsGateway.App.Factories;
 
 public class CloudEdgeDeviceFactory
@@ -12,11 +11,14 @@ public class CloudEdgeDeviceFactory
     private readonly ILoggerFactory _loggerFactory;
     private readonly ICertificateProvider _certificateProvider;
     private readonly AzureOptions _azureOptions;
-    public CloudEdgeDeviceFactory(IOptions<AzureOptions> options, ILoggerFactory loggerFactory)
+    public CloudEdgeDeviceFactory(
+        IOptions<AzureOptions> options,
+        ILoggerFactory loggerFactory,
+        IDeviceProvisioningStore store)
     {
         _azureOptions = options.Value;
         _loggerFactory = loggerFactory;
-        _store = new JsonDeviceProvisioningStore(Path.Combine(AppContext.BaseDirectory, "Data", "cloudpersistence.json"));
+        _store = store;
 
         var certificateSources = new List<ICertificateSource>();
 

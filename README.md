@@ -153,6 +153,11 @@ Import-PfxCertificate -FilePath $pfxPath `
                       -Exportable
 ```
 
+### Stored device key
+After provisioning, the Azure device key is saved encrypted in `Data/cloudpersistence.json`.
+- `WINDOWS` It is encrypted with DPAPI for the account running the program. After changing that account or moving to another machine, the device is provisioned again automatically, which requires the certificate and Key Vault access.
+- On other systems it is encrypted with AES-256-GCM. The encryption key is in `Data/cloudpersistence.key`, readable only by the account running the program. Do not copy or back up the two files together.
+
 ### Running natively (cross-platform)
 To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.
 To run the program via CLI, run:

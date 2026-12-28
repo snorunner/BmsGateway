@@ -20,7 +20,12 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Stateless" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="ZstdNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BmsGateway.Cloud.Tests" />
   </ItemGroup>
 
 </Project>
