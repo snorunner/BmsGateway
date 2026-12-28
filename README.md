@@ -32,11 +32,11 @@ The program does not start if a setting is outside the limits below. The log say
     - `Error`
 - FilePath `string`: The path where logs will be saved.
 - FileSizeLimitBytes `int`: The maximum size of a log file in bytes.
+    - Minimum: 100,000
+    - Maximum: 50,000,000
+- RetainedFileCountLimit `int`: Number of files to keep (rolls on day, and when a file is full).
     - Minimum: 1
-    - Maximum: 9,223,372,036,854,775,807
-- RetainedFileCountLimit `int`: Number of files to keep (rolls on day).
-    - Minimum: 1
-    - Maximum: 2,147,483,647
+    - Maximum: 100
 
 ### Azure
 - TenantId `string`: The Azure tenant ID.
@@ -52,21 +52,21 @@ The program does not start if a setting is outside the limits below. The log say
 - KeepAlive `bool`: HTTP keep-alive policy (recommend `false`).
 - RequestDelaySeconds `int`: Number of seconds between HTTP requests, on an IP. 
     - Minimum: 1
-    - Maximum: 2,147,483,647
+    - Maximum: 60
 - RequestRetryCount `int`: Number of retries for a given request before moving on.
     - The first retry waits at least `RequestDelaySeconds`, and the wait doubles with each further retry. All retries must fit within `RequestTimeoutSeconds`, so fewer may be made.
     - Minimum: 1
-    - Maximum: 2,147,483,647
-- RequestTimeoutSeconds `int`: Timeout for HTTP requests.
-    - Minimum: 1
-    - Maximum: 2,147,483,647
+    - Maximum: 5
+- RequestTimeoutSeconds `int`: Timeout for HTTP requests, including their retries.
+    - Minimum: 5
+    - Maximum: 120
 - PauseFailureRatio `double`: The failure:success ratio at which an IP will be paused to allow recovery time. Lower values increase sensitivity.
     - Timeouts, connection errors, incomplete responses and 4XX/5XX responses count as failures. At least 10 requests are needed before an IP can be paused.
-    - Minimum: 0.01
-    - Maximum: 1.00 (will never pause)
+    - Minimum: 0.1
+    - Maximum: 0.9
 - CircuitBreakDurationSeconds `int`: The number of seconds to pause polling on an IP after reaching the specified failure ratio.
-    - Minimum: 1
-    - Maximum: 2,147,483,647
+    - Minimum: 300 (5 minutes)
+    - Maximum: 14,400 (4 hours)
 
 ### Bms
 - Entries `JsonArray`: BMS type and IP defintions:
@@ -80,7 +80,7 @@ The program does not start if a setting is outside the limits below. The log say
 - UseMaximumRuntime `bool`: When false, ignores all other features in this section.
 - MaxRuntimeHours `int`: The maximum amount of time the program is allowed to run before shutting down.
     - Minimum: 0 (will ignore this setting)
-    - Maximum: 2,147,483,647
+    - Maximum: 1193 (just under 50 days)
 - NextShutdownDay `unique` `Array<int>`: The next day of month the driver will shut down on (UTC).
     - Minimum: 1
     - Maximum: 28

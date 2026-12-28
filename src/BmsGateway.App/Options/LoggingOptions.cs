@@ -11,9 +11,9 @@ public sealed class LoggingOptions
     [Required]
     public string FilePath { get; set; } = "logs/app.log";
 
-    [Range(1, long.MaxValue)]
+    [Range(100_000, 50_000_000)]
     public long FileSizeLimitBytes { get; set; } = 1_000_000;
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 100)]
     public int RetainedFileCountLimit { get; set; } = 3;
 }

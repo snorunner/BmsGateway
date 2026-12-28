@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The period over which failures are counted grows beyond 5 minutes when `RequestTimeoutSeconds` is long, so that polling can still pause.
 - Retries now always wait at least `RequestDelaySeconds`. Previously random jitter could make them follow much sooner. The wait still doubles with each retry.
 - The program now refuses to start, and logs the reason, when a setting is outside its documented limits, a required setting is empty, an IP is not a valid IPv4 address, or `NextShutdownDay` contains a day outside 1 to 28 while `UseMaximumRuntime` is on. Previously these limits were ignored, so a `RequestDelaySeconds` of 0 removed the pause between requests. Check the `appsettings.json` of existing sites before upgrading.
+- Settings now have practical limits instead of accepting almost any number. The README lists them all.
+  - `RequestDelaySeconds`: 1 to 60
+  - `RequestTimeoutSeconds`: 5 to 120
+  - `RequestRetryCount`: 1 to 5
+  - `PauseFailureRatio`: 0.1 to 0.9. The previous maximum of 1.00 is no longer allowed, because a single success could keep a failing controller from being paused.
+  - `CircuitBreakDurationSeconds`: 300 to 14,400
+  - `FileSizeLimitBytes`: 100,000 to 50,000,000
+  - `RetainedFileCountLimit`: 1 to 100
+  - `MaxRuntimeHours`: 0 to 1193. Higher values stopped the program with an error.
 
 ### Security
 - The stored device key is now encrypted instead of scrambled with ROT13: DPAPI (current user) on Windows, AES-256-GCM with a separate key file on other systems. Existing files are upgraded when first read. Versions before this one cannot read the new format: delete `Data/cloudpersistence.json` before downgrading.

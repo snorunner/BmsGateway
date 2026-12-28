@@ -1,6 +1,8 @@
+using System.Net;
 using System.Text;
 using BmsGateway.App.Extensions;
 using BmsGateway.App.Options;
+using BmsGateway.App.Workers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -73,17 +75,23 @@ public sealed class SettingsValidationTests
 
     [Theory]
     [InlineData("Communication:RequestDelaySeconds", "0")]
-    [InlineData("Communication:RequestDelaySeconds", "-1")]
-    [InlineData("Communication:RequestTimeoutSeconds", "0")]
-    [InlineData("Communication:RequestRetryCount", "-3")]
-    [InlineData("Communication:PauseFailureRatio", "0")]
-    [InlineData("Communication:PauseFailureRatio", "9")]
-    [InlineData("Communication:CircuitBreakDurationSeconds", "0")]
+    [InlineData("Communication:RequestDelaySeconds", "61")]
+    [InlineData("Communication:RequestTimeoutSeconds", "4")]
+    [InlineData("Communication:RequestTimeoutSeconds", "121")]
+    [InlineData("Communication:RequestRetryCount", "0")]
+    [InlineData("Communication:RequestRetryCount", "6")]
+    [InlineData("Communication:PauseFailureRatio", "0.09")]
+    [InlineData("Communication:PauseFailureRatio", "0.91")]
+    [InlineData("Communication:CircuitBreakDurationSeconds", "299")]
+    [InlineData("Communication:CircuitBreakDurationSeconds", "14401")]
     [InlineData("Logger:FilePath", "")]
-    [InlineData("Logger:FileSizeLimitBytes", "0")]
+    [InlineData("Logger:FileSizeLimitBytes", "99999")]
+    [InlineData("Logger:FileSizeLimitBytes", "50000001")]
     [InlineData("Logger:RetainedFileCountLimit", "0")]
+    [InlineData("Logger:RetainedFileCountLimit", "101")]
     [InlineData("Azure:DeviceId", "")]
     [InlineData("Runtime:MaxRuntimeHours", "-1")]
+    [InlineData("Runtime:MaxRuntimeHours", "1194")]
     public Task A_value_outside_its_limits_is_refused(string key, string value) =>
         AssertRefusedAsync(key.Split(':')[^1], (key, value));
 
@@ -107,11 +115,13 @@ public sealed class SettingsValidationTests
     public Task An_invalid_shutdown_day_is_refused(string day) =>
         AssertRefusedAsync("NextShutdownDay", ("Runtime:NextShutdownDay:1", day));
 
-    [Fact]
-    public async Task Shutdown_days_are_ignored_when_maximum_runtime_is_off()
+    [Theory]
+    [InlineData("Runtime:NextShutdownDay:1", "31")]
+    [InlineData("Runtime:MaxRuntimeHours", "2147483647")]
+    public async Task Runtime_limits_are_ignored_when_maximum_runtime_is_off(string key, string value)
     {
         var (error, workerStarted, _) = await StartAsync(
-            ValidSettings, ("Runtime:UseMaximumRuntime", "false"), ("Runtime:NextShutdownDay:1", "31"));
+            ValidSettings, ("Runtime:UseMaximumRuntime", "false"), (key, value));
 
         Assert.Null(error);
         Assert.True(workerStarted);
@@ -130,17 +140,70 @@ public sealed class SettingsValidationTests
     }
 
     [Theory]
-    [InlineData("Communication:RequestDelaySeconds", "1")]
-    [InlineData("Communication:RequestRetryCount", "1")]
-    [InlineData("Communication:PauseFailureRatio", "0.01")]
-    [InlineData("Communication:PauseFailureRatio", "1")]
     [InlineData("Runtime:MaxRuntimeHours", "0")]
     [InlineData("Runtime:NextShutdownDay:0", "1")]
+    [InlineData("Logger:FileSizeLimitBytes", "100000")]
+    [InlineData("Logger:FileSizeLimitBytes", "50000000")]
+    [InlineData("Logger:RetainedFileCountLimit", "1")]
+    [InlineData("Logger:RetainedFileCountLimit", "100")]
     public async Task A_value_at_its_limit_is_accepted(string key, string value)
     {
         var (error, _, _) = await StartAsync(ValidSettings, (key, value));
 
         Assert.Null(error);
+    }
+
+    /// <summary>The pipeline has limits of its own, which only show when the first request is sent.</summary>
+    [Theory]
+    [InlineData("1", "5", "1", "0.1", "300")]
+    [InlineData("60", "120", "5", "0.9", "14400")]
+    public async Task Requests_work_with_every_communication_setting_at_its_limit(
+        string delay, string timeout, string retries, string ratio, string breakDuration)
+    {
+        const string ip = "192.0.2.1";
+        var controller = FakeController.Returning(HttpStatusCode.OK);
+
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Bms:Entries:0:Ip"] = ip,
+            ["Communication:RequestDelaySeconds"] = delay,
+            ["Communication:RequestTimeoutSeconds"] = timeout,
+            ["Communication:RequestRetryCount"] = retries,
+            ["Communication:PauseFailureRatio"] = ratio,
+            ["Communication:CircuitBreakDurationSeconds"] = breakDuration
+        });
+        builder.AddSettings();
+        builder.AddTransports();
+        builder.Services.AddHttpClient(ip).ConfigurePrimaryHttpMessageHandler(() => controller);
+
+        using var host = builder.Build();
+        await host.StartAsync();
+        using var response = await host.Services.GetRequiredService<IHttpClientFactory>().CreateClient(ip).GetAsync("");
+        await host.StopAsync();
+
+        Assert.Equal(1, controller.RequestCount);
+    }
+
+    [Fact]
+    public async Task The_longest_runtime_does_not_stop_the_program()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Runtime:UseMaximumRuntime"] = "true",
+            ["Runtime:MaxRuntimeHours"] = "1193"
+        });
+        builder.AddSettings();
+        builder.Services.AddHostedService<MaximumLifetimeWorker>();
+
+        using var host = builder.Build();
+        await host.StartAsync();
+        var worker = Assert.IsType<MaximumLifetimeWorker>(host.Services.GetRequiredService<IHostedService>());
+        await Task.WhenAny(worker.ExecuteTask!, Task.Delay(500));
+
+        Assert.False(worker.ExecuteTask!.IsCompleted);
+        await host.StopAsync();
     }
 
     private sealed class FakeWorker : IHostedService
