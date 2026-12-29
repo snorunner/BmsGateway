@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The unfinished type `VeederRoot` is replaced by `VeederRootTls350`.
 
 ### Fixed
+- The details of Danfoss alarms were missing when more than one alarm was active, and those of an old alarm could be requested again. Every active alarm is now read once, and again every hour while it stays active, with at most 10 per cycle. Previously a single alarm was read in every cycle.
+- `read_var_out` is no longer sent to Danfoss controllers without variable outputs, which only answered it with an error.
 - Danfoss suction groups on every rack after the first, and all their circuits, were missing. They were requested with their number on the whole controller instead of their position on the rack, which the controller refuses. Sites with several racks now send more `read_circuit` requests, every 2 hours as before. On racks after the first, the keys now contain the position: the only group on rack 2 is `SuctionGroup:suctId1:rackId2`.
 
 ## [2.6.0] - 2026-12-28

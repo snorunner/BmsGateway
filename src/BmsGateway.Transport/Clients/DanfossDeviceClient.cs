@@ -23,6 +23,10 @@ public sealed class DanfossDeviceClient(
     private readonly Dictionary<string, DriveModel> _driveModels = [];
     private RefreshSchedule? _equipment;
 
+    // Every active alarm, and when its text was last read.
+    private Dictionary<string, DateTimeOffset> _activeAlarms = [];
+    private const int MaxAlarmsPerCycle = 10;
+
     // The limit in the manual of the controller.
     private const int MaxValuesPerRequest = 100;
 
@@ -103,7 +107,8 @@ public sealed class DanfossDeviceClient(
         yield return new ClientCommand("ReadHvacServiceAsync", ct => ReadHvacServiceAsync(ct));
         yield return new ClientCommand("ReadLightingZoneAsync", ct => ReadLightingZoneAsync(ct));
         yield return new ClientCommand("ReadMetersAsync", ct => ReadMetersAsync(ct));
-        yield return new ClientCommand("AlarmDetailAsync", ct => AlarmDetailAsync(ct));
+        if (GetUnreadAlarms().Any())
+            yield return new ClientCommand("AlarmDetailAsync", ct => AlarmDetailAsync(ct));
         yield return new ClientCommand("ReadSensorAsync", ct => ReadSensorAsync(ct));
         yield return new ClientCommand("ReadInputAsync", ct => ReadInputAsync(ct));
         yield return new ClientCommand("ReadRelayAsync", ct => ReadRelayAsync(ct));
@@ -175,6 +180,20 @@ public sealed class DanfossDeviceClient(
         var response = await SendCommandAsync("alarm_summary", ct);
         if (response is null)
             return null;
+
+        // Kept here because the database also contains alarms that are no longer active.
+        if (response["resp"]?["active"] is JsonObject active)
+        {
+            var refs = active["ref"] switch
+            {
+                JsonArray several => several.Select(r => r?.ToString()),
+                JsonValue one => [one.ToString()],
+                _ => []
+            };
+
+            _activeAlarms = refs.OfType<string>().Distinct()
+                .ToDictionary(r => r, r => _activeAlarms.GetValueOrDefault(r));
+        }
 
         return BareParse("alarm_summary", response);
     }
@@ -662,41 +681,42 @@ public sealed class DanfossDeviceClient(
         public IReadOnlyList<(string Cid, string Vid)> Parameters { get; set; } = [];
     }
 
+    /// <summary>
+    /// Reads the text of the active alarms. It hardly changes, so each alarm is only read again after an hour,
+    /// and a long list is divided over several cycles.
+    /// </summary>
     private async Task<JsonNode?> AlarmDetailAsync(CancellationToken ct)
     {
-        var jsonRows = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "AlarmSummaryAsync", ct);
-        string alarmRef;
-        try
+        var dataArray = new JsonArray();
+
+        foreach (var alarmRef in GetUnreadAlarms().Take(MaxAlarmsPerCycle).ToList())
         {
-            var contents = jsonRows[0];
-            alarmRef = contents?["Data"]?["active__ref"]?.GetValue<string>() ?? "";
-            if (alarmRef?.Length == 0)
-                return null;
+            var response = await SendCommandAsync(
+                "alarm_detail",
+                ct,
+                new Dictionary<string, string>()
+                {
+                    ["current"] = alarmRef,
+                    ["only"] = "any",
+                    ["expanded"] = "2",
+                    ["date_format"] = "2",
+                    ["time_format"] = "1"
+                }
+            );
+
+            if (response is null)
+                continue;
+
+            _activeAlarms[alarmRef] = _timeProvider.GetUtcNow();
+            dataArray.Add(BareParse($"alarm:ref{alarmRef}", response)["data"]![0]!.DeepClone());
         }
-        catch
-        {
-            return null;
-        }
 
-        var response = await SendCommandAsync(
-            "alarm_detail",
-            ct,
-            new Dictionary<string, string>()
-            {
-                ["current"] = alarmRef ?? "0",
-                ["only"] = "any",
-                ["expanded"] = "2",
-                ["date_format"] = "2",
-                ["time_format"] = "1"
-            }
-        );
-
-        if (response is null)
-            return null;
-
-        return BareParse($"alarm:ref{alarmRef}", response);
+        return dataArray.Count > 0 ? new JsonObject { ["data"] = dataArray } : null;
     }
 
+    private IEnumerable<string> GetUnreadAlarms() => _activeAlarms
+        .Where(alarm => _timeProvider.GetUtcNow() - alarm.Value >= TimeSpan.FromHours(1))
+        .Select(alarm => alarm.Key);
     private async Task<JsonNode?> ReadSensorAsync(CancellationToken ct)
     {
         var jsonRows = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "ReadSensorsAsync", ct);
@@ -843,6 +863,10 @@ public sealed class DanfossDeviceClient(
 
             addresses.Add((node, mod, point));
         }
+
+        // Without addresses the controller only answers with error 10.
+        if (addresses.Count == 0)
+            return new JsonObject { ["data"] = new JsonArray() };
 
         var response = await SendCommandAsync(
             "read_var_out",

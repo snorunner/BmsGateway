@@ -72,6 +72,7 @@ public sealed class DanfossListTests
     private static async Task<FakeController> PollAsync(string command, XElement answer)
     {
         var controller = new FakeController(ControllerType.Danfoss);
+        controller.Answers["read_var_outs"] = "<resp><var_output><node>1</node><mod>1</mod><point>1</point></var_output></resp>";
         controller.Answers[command] = answer.ToString();
         controller.StartPolling();
 
