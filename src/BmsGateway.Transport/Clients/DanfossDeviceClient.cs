@@ -214,7 +214,35 @@ public sealed class DanfossDeviceClient(
         if (response is null)
             return null;
 
-        return AtParse("device", response);
+        var dataArray = new JsonArray();
+        foreach (var entry in GetItems("device", response))
+        {
+            dataArray.Add(new JsonObject
+            {
+                ["device_key"] = GetLightingKey(entry),
+                ["data"] = NormalizerService.Normalize(entry)
+            });
+        }
+
+        return new JsonObject { ["data"] = dataArray };
+    }
+
+    /// <summary>
+    /// Zones have no address, and all breakers have the address of their panel, so the address does not identify
+    /// them. Nothing but the position in the list and the name differs between breakers. Ordinary relays have a
+    /// real address, and keep the key that they also have in the list of relays.
+    /// </summary>
+    private static string GetLightingKey(JsonObject entry)
+    {
+        return (Get("type"), Get("@nodetype")) switch
+        {
+            ("ZONE", _) => $"lighting:zone{Get("index")}",
+            ("PANEL", _) => $"lighting:panel{Get("@node")}",
+            ("LIGHTING", "7") => $"lighting:breaker{Get("@comboindex")}",
+            _ => $"nt{Get("@nodetype")}:n{Get("@node")}:m{Get("@mod")}:p{Get("@point")}"
+        };
+
+        string Get(string name) => entry[name]?.GetValue<string>() ?? "?";
     }
 
     private async Task<JsonNode?> ReadUnitsAsync(CancellationToken ct)
@@ -305,47 +333,40 @@ public sealed class DanfossDeviceClient(
         return final;
     }
 
+    /// <summary>
+    /// Reads the schedule and running hours of each zone once, however many relays it has, and stores them with the
+    /// zone and with each of its relays.
+    /// </summary>
     private async Task<JsonNode?> ReadLightingZoneAsync(CancellationToken ct)
     {
+        const string keyPrefix = "Danfoss:"; // Added when a value is stored.
+
         var jsonRows = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "ReadLightingAsync", ct);
 
-        // string methodName = "ReadLightingZoneAsync";
+        var zones = jsonRows
+            .Select(row => (
+                Key: row!["DeviceKey"]!.GetValue<string>(),
+                Index: row["Data"]?["index"]?.GetValue<string>()))
+            .Where(row => !string.IsNullOrEmpty(row.Index))
+            .GroupBy(row => row.Index!, row => row.Key);
 
-        var outArr = new JsonArray();
-
-        int i = 0;
-        foreach (var entry in jsonRows)
+        var dataArray = new JsonArray();
+        foreach (var zone in zones)
         {
-            i++;
-            // _logger.LogInformation("Executing {methodName} step {i} of {jsonRows.Count}", methodName, i, jsonRows.Count);
-
-            var index = entry?["Data"]?["index"]?.GetValue<string>() ?? null;
-            var nodeType = entry?["Data"]?["@nodetype"]?.GetValue<string>() ?? "?";
-            var node = entry?["Data"]?["@node"]?.GetValue<string>() ?? "?";
-            var mod = entry?["Data"]?["@mod"]?.GetValue<string>() ?? "?";
-            var point = entry?["Data"]?["@point"]?.GetValue<string>() ?? "?";
-
-            if (string.IsNullOrEmpty(index))
-                continue;
-
             var response = await SendCommandAsync(
                 "read_lighting_zone",
                 ct,
-                new Dictionary<string, string>() { ["index"] = index }
+                new Dictionary<string, string>() { ["index"] = zone.Key }
             );
 
             if (response is null)
                 continue;
 
-            var result = BareParse($"nt{nodeType}:n{node}:m{mod}:p{point}", response);
-            outArr.Add(result["data"]![0]!.DeepClone());
+            foreach (var key in zone)
+                dataArray.Add(BareParse(key[keyPrefix.Length..], response)["data"]![0]!.DeepClone());
         }
 
-        var jsonWrap = new JsonObject
-        {
-            ["data"] = outArr.DeepClone()
-        };
-        return jsonWrap;
+        return new JsonObject { ["data"] = dataArray };
     }
 
     private async Task<JsonNode?> ReadSuctionGroupAsync(CancellationToken ct)

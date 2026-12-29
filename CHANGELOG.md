@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - The details of Danfoss alarms were missing when more than one alarm was active, and those of an old alarm could be requested again. Every active alarm is now read once, and again every hour while it stays active, with at most 10 per cycle. Previously a single alarm was read in every cycle.
+- Most Danfoss lighting zones and all but one entry of each lighting panel were missing, because they were stored under the same key and overwrote each other. They now have the keys `lighting:zone1`, `lighting:panel1` and `lighting:breaker0`, instead of `nt255:n0:m0:p0` and `nt7:n1:m0:p0`. Relays keep their keys. The number of a breaker is its position in the controller's list, so it can change when breakers are added or removed. Each zone is now requested once per cycle instead of once per relay: fewer requests for zones with relays, but one for every zone on sites with lighting panels, where only one zone was requested before.
 - `read_var_out` is no longer sent to Danfoss controllers without variable outputs, which only answered it with an error.
 - Danfoss suction groups on every rack after the first, and all their circuits, were missing. They were requested with their number on the whole controller instead of their position on the rack, which the controller refuses. Sites with several racks now send more `read_circuit` requests, every 2 hours as before. On racks after the first, the keys now contain the position: the only group on rack 2 is `SuctionGroup:suctId1:rackId2`.
 
