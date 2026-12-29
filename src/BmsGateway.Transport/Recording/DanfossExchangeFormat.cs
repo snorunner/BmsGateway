@@ -19,9 +19,7 @@ public sealed class DanfossExchangeFormat : HttpExchangeFormat
         return new RecordedCommand(text, command.ToString(SaveOptions.DisableFormatting));
     }
 
-    protected override bool IsUsable(RecordedCommand command, string content)
-    {
-        XDocument.Parse(content);
-        return true;
-    }
+    /// <summary>Errors arrive in a successful response, such as error="39" for an unknown ID.</summary>
+    protected override bool IsUsable(RecordedCommand command, string content) =>
+        XElement.Parse(content).Attribute("error")?.Value is null or "0";
 }

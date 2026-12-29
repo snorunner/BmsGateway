@@ -163,6 +163,23 @@ public sealed class RecordingTransportTests : IDisposable
         Assert.False(Assert.Single(_recording.GetAll()).IsUsable);
     }
 
+    /// <summary>A Danfoss reports its own errors in a successful response.</summary>
+    [Theory]
+    [InlineData("""<resp error="0"><total>0</total></resp>""", true)]
+    [InlineData("<resp><total>0</total></resp>", true)]
+    [InlineData("""<resp error="39">Error: INV ID</resp>""", false)]
+    [InlineData("<resp>", false)]
+    public async Task A_Danfoss_error_is_not_usable(string content, bool isUsable)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) };
+        var live = new StubTransport<HttpRequestMessage, HttpResponseMessage>(
+            TransportResult<HttpResponseMessage>.Success(response));
+
+        await Record(new DanfossExchangeFormat(), live, replay: false).SendAsync(Danfoss("<cmd/>"));
+
+        Assert.Equal(isUsable, Assert.Single(_recording.GetAll()).IsUsable);
+    }
+
     [Fact]
     public async Task A_command_without_a_response_saves_nothing()
     {
