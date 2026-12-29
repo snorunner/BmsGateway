@@ -76,7 +76,7 @@ The program does not start if a setting is outside the limits below. The log say
     - BmsType `string`: The BmsType. Must be one of:
         - `EmersonE2`
         - `EmersonE3`
-        - `Danfoss`
+        - `Danfoss`: only the 800 and 800A. The 255 and 355 do not work with this program.
         - `VeederRootTls350`: a Veeder-Root TLS-350 behind a serial device server. **Work in progress:** built from the manual and never tested with a real console. Do not use it in production yet.
     - Port `int`: Optional, only for `VeederRootTls350`. The TCP port of the serial device server. The default is 10001.
         - Minimum: 1
@@ -199,24 +199,49 @@ If IoT Hub rejects the stored key, the device is provisioned again automatically
 If no valid certificate is found, the program logs a warning and keeps polling. It can only send to Azure while the stored key works. A certificate installed or renewed later is found without a restart.
 
 ### Capturing and replaying responses
-| Capture | Replay | What happens to a command |
-|---|---|---|
-| off | off | It is sent to the controller. Nothing is saved. |
-| on | off | It is sent to the controller, and the response is saved. |
-| off | on | It is answered with the saved response. Without one it fails. **No controller is ever contacted.** |
-| on | on | It is answered with the saved response. Without a usable one, it is sent to the controller and the response is saved. |
+For development: save what real controllers answer, then work with those answers without contacting them. Two settings in the `Recording` section decide what happens to each command:
 
-- While `Replay` is on, nothing is sent to Azure and `Data/database.db` is not used. The results are in `Data/Raw/replay.db`, which is emptied at every start.
-- With both on, **missing commands go to the real controllers in `Bms`**, with the usual pauses. Saved responses are never refreshed: to get new ones, turn `Replay` off or delete `Data/Raw`. An E3 is also asked for a new session, because it would refuse a saved one.
-- Responses are found by controller type, IP and command. To replay captures from another machine, stop the program there, copy its `Data/Raw` folder, and use the same types and IPs in `Bms`.
-- Timeouts, incomplete responses, and failed attempts that were retried are not saved.
+| Capture | Replay | What happens to a command | Sent to Azure |
+|---|---|---|---|
+| `false` | `false` | Normal operation. It is sent to the controller, and nothing is saved. | Yes |
+| `true` | `false` | It is sent to the controller, and the response is saved. | **Yes** |
+| `true` | `true` | It is answered with the saved response. Without a usable one, it is sent to the controller and the response is saved. | No |
+| `false` | `true` | It is answered with the saved response. Without one it fails. **No controller is ever contacted.** | No |
+
+#### Typical use
+1. Add the controllers to `Bms`, and set both `Capture` and `Replay` to `true`. This collects responses without sending anything to Azure, and asks for most things only once.
+2. Run the program for a few minutes, then stop it with Ctrl+C. The first full round takes about `RequestDelaySeconds` per command, so a large controller may need longer. The next run continues with what is missing.
+3. Set `Capture` to `false` to work offline with the same entries in `Bms`.
+
+**While `Capture` is `true`, the program contacts the real controllers in `Bms`**, with the usual pauses and protections.
+
+#### Where the files are
+The files are in `Data/Raw`, in the folder the program runs in. With `dotnet run --project src/BmsGateway.App`, that is `src/BmsGateway.App`, and the settings are read from there too.
+- `captures.db`: the saved responses.
+- `replay.db`: the telemetry from a replay, used instead of `Data/database.db`. It is emptied at every start with `Replay` on.
+
+#### Good to know
+- A replay uses the newest usable response. If there are only errors, it repeats the newest error when `Capture` is `false`, and asks the controller again when it is `true`.
+- Saved responses are not refreshed while `Replay` is `true`. To get new ones, set it to `false` or delete `Data/Raw`.
+- A response that is the same as the previous one is not saved again. Of the others, the newest `MaxResponsesPerCommand` are kept.
+- With both on, an E3 is still asked for a new session, because it would refuse a saved one. It must therefore be reachable.
+- Responses are found by controller type, IP and command. To use captures from another machine, stop the program there, copy its `Data/Raw` folder, and use the same types and IPs in `Bms`.
+- Not saved: timeouts and incomplete responses, errors that were followed by a retry or by a timeout while waiting for one, and sometimes the last response of a controller when the program stops.
 - The security code of a Veeder-Root console is never saved.
 
-To search the captures, use the `captures` command. It prints JSON and never starts polling:
+#### Searching the captures
+The `captures` command prints matching responses as JSON, newest first. It never starts polling.
 ```bash
 dotnet run --project src/BmsGateway.App -- captures --ip 192.0.2.1 --contains "ANTISWEAT" --since 2026-12-31
 ```
-The options are `--ip`, `--command` (text in the command), `--contains` (text in the response), `--since` and `--limit`. All are optional. The file can also be opened with any SQLite program, where the view `Captures` shows the responses as text.
+All options are optional:
+- `--ip`: only this controller.
+- `--command`: only commands that contain this text, such as `read_sensors`.
+- `--contains`: only responses that contain this text.
+- `--since`: only responses seen since this local date or time.
+- `--limit`: the number of responses. The default is 20.
+
+`captures.db` can also be opened with any SQLite program. The view `Captures` shows the responses as text.
 
 ### Running natively (cross-platform)
 To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.
