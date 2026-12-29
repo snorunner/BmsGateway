@@ -21,4 +21,12 @@ public sealed class CommunicationOptions
 
     [Range(300, 14_400)]
     public int CircuitBreakDurationSeconds { get; set; } = 1800;
+
+    /// <summary>The same settings, but with at least the given pause. For types that need a longer one.</summary>
+    internal CommunicationOptions WithMinimumDelay(int seconds)
+    {
+        var copy = (CommunicationOptions)MemberwiseClone();
+        copy.RequestDelaySeconds = Math.Max(RequestDelaySeconds, seconds);
+        return copy;
+    }
 }

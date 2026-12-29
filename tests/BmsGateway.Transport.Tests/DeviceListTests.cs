@@ -12,6 +12,7 @@ public sealed class DeviceListTests
     [InlineData(ControllerType.E2)]
     [InlineData(ControllerType.E3)]
     [InlineData(ControllerType.Danfoss)]
+    [InlineData(ControllerType.DanfossLegacy)]
     public async Task Polling_continues_after_a_cleanup(ControllerType type)
     {
         using var controller = new FakeController(type);
@@ -28,6 +29,7 @@ public sealed class DeviceListTests
     [InlineData(ControllerType.E2)]
     [InlineData(ControllerType.E3)]
     [InlineData(ControllerType.Danfoss)]
+    [InlineData(ControllerType.DanfossLegacy)]
     public async Task Polling_recovers_soon_after_a_failed_start(ControllerType type)
     {
         using var controller = new FakeController(type) { Fails = _ => true };
@@ -86,6 +88,7 @@ public sealed class DeviceListTests
     [InlineData(ControllerType.E2, "E2.GetCellList")]
     [InlineData(ControllerType.E3, "GetSystemInventory")]
     [InlineData(ControllerType.Danfoss, "read_sensors")]
+    [InlineData(ControllerType.DanfossLegacy, "read_sensors")]
     public async Task A_list_that_keeps_failing_is_requested_less_and_less(ControllerType type, string list)
     {
         using var controller = new FakeController(type) { Fails = command => command == list };
@@ -101,6 +104,7 @@ public sealed class DeviceListTests
     [InlineData(ControllerType.E2, "E2.GetCellList", 5.5)]
     [InlineData(ControllerType.E3, "GetSystemInventory", 5.5)]
     [InlineData(ControllerType.Danfoss, "read_sensors", 1.8)]
+    [InlineData(ControllerType.DanfossLegacy, "read_sensors", 1.8)]
     public async Task A_stored_list_is_not_requested_again_until_it_is_due(ControllerType type, string list, double hours)
     {
         using var controller = new FakeController(type);

@@ -52,6 +52,7 @@ The program does not start if a setting is outside the limits below. The log say
 ### Communication
 - KeepAlive `bool`: HTTP keep-alive policy (recommend `false`).
 - RequestDelaySeconds `int`: Number of seconds between requests, on an IP. 
+    - `DanfossLegacy` controllers always get at least 4 seconds.
     - Minimum: 1
     - Maximum: 60
 - RequestRetryCount `int`: Number of retries for a given request before moving on.
@@ -76,7 +77,8 @@ The program does not start if a setting is outside the limits below. The log say
     - BmsType `string`: The BmsType. Must be one of:
         - `EmersonE2`
         - `EmersonE3`
-        - `Danfoss`: only the 800 and 800A. The 255 and 355 do not work with this program.
+        - `Danfoss`: only the 800 and 800A.
+        - `DanfossLegacy`: the AK-SC 255 and 355. A 255 only answers if the file `xml.cgi` is installed on it.
         - `VeederRootTls350`: a Veeder-Root TLS-350 behind a serial device server. **Work in progress:** built from the manual and never tested with a real console. Do not use it in production yet.
     - Port `int`: Optional, only for `VeederRootTls350`. The TCP port of the serial device server. The default is 10001.
         - Minimum: 1

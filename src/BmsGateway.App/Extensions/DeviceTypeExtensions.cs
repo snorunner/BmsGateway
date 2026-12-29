@@ -19,12 +19,18 @@ internal static class DeviceTypeExtensions
 {
     private const int VeederRootDefaultPort = 10001;
 
+    /// <summary>The shortest pause that was tried on real 255s and 355s. They are older and slower than the 800.</summary>
+    internal const int DanfossLegacyMinimumDelaySeconds = 4;
+
     public static void AddDevice(this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
     {
         switch (entry.BmsType)
         {
             case BmsType.Danfoss:
                 services.AddDanfoss(entry, settings, recording);
+                break;
+            case BmsType.DanfossLegacy:
+                services.AddDanfossLegacy(entry, settings, recording);
                 break;
             case BmsType.EmersonE2:
                 services.AddEmersonE2(entry, settings, recording);
@@ -46,6 +52,19 @@ internal static class DeviceTypeExtensions
         var ip = entry.Ip;
         services.AddHttpController(ip, $"http://{ip}/http/xml.cgi", settings);
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new DanfossDeviceClient(
+            transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
+            deviceIp: ip,
+            dbReader: sp.GetRequiredService<DbReader>()));
+    }
+
+    private static void AddDanfossLegacy(
+        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
+    {
+        var ip = entry.Ip;
+        settings = settings.WithMinimumDelay(DanfossLegacyMinimumDelaySeconds);
+
+        services.AddHttpController(ip, $"http://{ip}{DanfossLegacyProtocol.Path}", settings);
+        services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new DanfossLegacyDeviceClient(
             transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>()));

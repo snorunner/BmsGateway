@@ -16,7 +16,8 @@ The endpoints are old industrial controllers that fail under load. This outranks
   - limited retries with exponential backoff, and a circuit breaker that counts anything but a complete, successful response as a failure (`TransportExtensions`). Timeouts, 5XX and incomplete responses are not retried
   - E2 multi-property reads split into chunks of 35 (`E2DeviceClient`)
   - Veeder-Root readings at most once per minute (`VeederRootDeviceClient`)
-- Only Danfoss 800 and 800A controllers are supported. The 255 and 355 do not work with this software, so never configure them.
+  - at least 4 seconds between requests to a Danfoss 255 or 355, whatever the settings say (`DeviceTypeExtensions`), and at most 100 points per request (`DanfossLegacyDeviceClient`)
+- Danfoss 800 and 800A controllers have the type `Danfoss`, and the 255 and 355 the type `DanfossLegacy`. Never configure one as the other: they need a different path and content type, and only answer with errors.
 - Veeder-Root support is work in progress: built from the manual and never tested with a real console. Remove this line and the notes in the README and changelog once it is.
 - **Only send Veeder-Root commands that read, which start with `i`.** With an `s`, the same numbers change settings, start leak tests or erase data. `VeederRootReport` is the complete list of allowed commands.
 - Do not "clean up" odd protocol code, such as hardcoded indices, unusual encoding or field order, without evidence. It probably matches real device behaviour. Ask if the reason is unclear.

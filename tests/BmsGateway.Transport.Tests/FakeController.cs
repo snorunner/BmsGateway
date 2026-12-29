@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Web;
 using System.Xml.Linq;
@@ -17,7 +18,8 @@ public enum ControllerType
 {
     E2,
     E3,
-    Danfoss
+    Danfoss,
+    DanfossLegacy
 }
 
 /// <summary>
@@ -51,6 +53,12 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
     /// <summary>Replaces the default answer to a command.</summary>
     public Dictionary<string, string> Answers { get; } = [];
 
+    /// <summary>Answers that depend on more than the command. Null for the usual answer.</summary>
+    public Func<string, string, string?> AnswerTo { get; init; } = (_, _) => null;
+
+    /// <summary>The encoding of the answers. They never say which one it is.</summary>
+    public Encoding AnswerEncoding { get; init; } = Encoding.UTF8;
+
     /// <summary>Puts something between the client and the transport.</summary>
     public Func<ITransport<HttpRequestMessage, HttpResponseMessage>, ITransport<HttpRequestMessage, HttpResponseMessage>> Wrap { get; init; } =
         transport => transport;
@@ -79,6 +87,7 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
         {
             ControllerType.E2 => new E2DeviceClient(transport, Ip, Database.Reader, Time),
             ControllerType.E3 => new E3DeviceClient(transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Time),
+            ControllerType.DanfossLegacy => new DanfossLegacyDeviceClient(transport, Ip, Database.Reader, Time),
             _ => new DanfossDeviceClient(transport, Ip, Database.Reader, Time)
         };
 
@@ -122,7 +131,7 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
         var content = _type == ControllerType.E3
             ? HttpUtility.ParseQueryString(request.RequestUri!.Query)["m"]!
             : await request.Content!.ReadAsStringAsync(cancellationToken);
-        var command = _type == ControllerType.Danfoss
+        var command = _type is ControllerType.Danfoss or ControllerType.DanfossLegacy
             ? XElement.Parse(content).Attribute("action")!.Value
             : JsonNode.Parse(content)!["method"]!.GetValue<string>();
 
@@ -131,9 +140,24 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
         if (Fails(command))
             throw new HttpRequestException("Offline.");
 
-        var answer = Answers.GetValueOrDefault(command) ?? Answer(command, content);
-        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };
+        // What a real 255 does.
+        if (_type == ControllerType.DanfossLegacy
+            && request.Content!.Headers.ContentType?.ToString() != "application/x-www-form-urlencoded")
+        {
+            return new HttpResponseMessage(HttpStatusCode.UnsupportedMediaType);
+        }
+
+        var answer = AnswerTo(command, content)
+            ?? Answers.GetValueOrDefault(command)
+            ?? (_type == ControllerType.DanfossLegacy && command == "read_devices" ? LegacyRack : Answer(command, content));
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(AnswerEncoding.GetBytes(answer)) };
     }
+
+    private const string LegacyRack = """
+        <resp>
+          <device nodetype="255" comboindex="0" node="0" mod="0" point="0"><type>RACK_ONLY</type><rack_id num_suction="1">1</rack_id></device>
+        </resp>
+        """;
 
     private static string Answer(string command, string content) => command switch
     {

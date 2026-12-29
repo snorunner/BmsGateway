@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.CompilerServices;
 using BmsGateway.App.Extensions;
@@ -62,6 +63,7 @@ public sealed class DeviceRegistrationTests : IDisposable
 
     [Theory]
     [InlineData("Danfoss", typeof(DanfossDeviceClient), "http://192.0.2.1/http/xml.cgi")]
+    [InlineData("DanfossLegacy", typeof(DanfossLegacyDeviceClient), "http://192.0.2.1/html/xml.cgi")]
     [InlineData("EmersonE2", typeof(E2DeviceClient), "http://192.0.2.1:14106/JSON-RPC")]
     [InlineData("EmersonE3", typeof(E3DeviceClient), "http://192.0.2.1/cgi-bin/mgw.cgi")]
     public async Task Each_type_gets_its_own_client_and_address(string type, Type expectedClient, string expectedAddress)
@@ -78,6 +80,40 @@ public sealed class DeviceRegistrationTests : IDisposable
         Assert.IsType(expectedClient, client);
         Assert.NotEmpty(_network.Addresses);
         Assert.All(_network.Addresses, address => Assert.Equal(expectedAddress, address.Split('?')[0]));
+    }
+
+    /// <summary>The setting is 1 second here. Covers a retry, a new command after a failure, and one after an answer.</summary>
+    [Fact]
+    public async Task A_DanfossLegacy_controller_always_gets_a_pause_of_at_least_4_seconds()
+    {
+        using var host = CreateHost((Ip, "DanfossLegacy"));
+        _network.Refuse = count => count <= 2;
+
+        var client = host.Services.GetRequiredKeyedService<IBmsClient>(Ip);
+        await foreach (var command in client.GetPollingSequenceAsync(CancellationToken.None))
+        {
+            await command.Action(CancellationToken.None);
+            if (_network.Addresses.Count >= 4)
+                break;
+        }
+
+        // Timers may fire a few milliseconds early.
+        Assert.Equal(4, _network.Times.Count);
+        Assert.All(
+            _network.Times.Zip(_network.Times.Skip(1), Stopwatch.GetElapsedTime),
+            gap => Assert.True(gap >= TimeSpan.FromMilliseconds(3950), $"Only {gap.TotalMilliseconds:F0} ms between requests."));
+    }
+
+    [Fact]
+    public void The_longer_pause_does_not_change_the_settings_of_other_types()
+    {
+        var settings = new CommunicationOptions { RequestDelaySeconds = 2, RequestTimeoutSeconds = 9 };
+
+        var longer = settings.WithMinimumDelay(4);
+
+        Assert.Equal((4, 9), (longer.RequestDelaySeconds, longer.RequestTimeoutSeconds));
+        Assert.Equal(2, settings.RequestDelaySeconds);
+        Assert.Equal(7, new CommunicationOptions { RequestDelaySeconds = 7 }.WithMinimumDelay(4).RequestDelaySeconds);
     }
 
     [Fact]
@@ -128,10 +164,17 @@ public sealed class DeviceRegistrationTests : IDisposable
     {
         public ConcurrentQueue<string> Addresses { get; } = new();
 
+        public ConcurrentQueue<long> Times { get; } = new();
+
+        /// <summary>Which requests to answer with 404, by their number starting at 1.</summary>
+        public Func<int, bool> Refuse { get; set; } = _ => false;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Addresses.Enqueue(request.RequestUri!.AbsoluteUri);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            Times.Enqueue(Stopwatch.GetTimestamp());
+            return Task.FromResult(new HttpResponseMessage(
+                Refuse(Times.Count) ? HttpStatusCode.NotFound : HttpStatusCode.OK));
         }
     }
 }

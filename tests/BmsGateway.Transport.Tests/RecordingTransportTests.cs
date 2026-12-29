@@ -47,6 +47,7 @@ public sealed class RecordingTransportTests : IDisposable
     [InlineData(ControllerType.E2)]
     [InlineData(ControllerType.E3)]
     [InlineData(ControllerType.Danfoss)]
+    [InlineData(ControllerType.DanfossLegacy)]
     public async Task A_replay_gives_the_same_telemetry_without_the_controller(ControllerType type)
     {
         using var original = CreateController(type, capture: true, replay: false);
@@ -64,6 +65,7 @@ public sealed class RecordingTransportTests : IDisposable
     [InlineData(ControllerType.E2)]
     [InlineData(ControllerType.E3)]
     [InlineData(ControllerType.Danfoss)]
+    [InlineData(ControllerType.DanfossLegacy)]
     public async Task A_replay_without_captures_never_contacts_the_controller(ControllerType type)
     {
         using var controller = CreateController(type, capture: false, replay: true);
@@ -75,6 +77,7 @@ public sealed class RecordingTransportTests : IDisposable
     [Theory]
     [InlineData(ControllerType.E2, "E2.GetAlarmList")]
     [InlineData(ControllerType.Danfoss, "read_meters")]
+    [InlineData(ControllerType.DanfossLegacy, "read_meters")]
     public async Task With_both_only_missing_commands_are_sent_and_then_saved(ControllerType type, string missing)
     {
         using var original = CreateController(type, capture: true, replay: false);
