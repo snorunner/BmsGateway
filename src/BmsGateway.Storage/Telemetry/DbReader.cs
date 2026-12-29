@@ -10,18 +10,31 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory, TimeProvider? ti
     private readonly IServiceScopeFactory _serviceScopeFactory = serviceScopeFactory;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
-    public async Task ReplaceSnapshotAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Records that these items of the frame have arrived, so that the next delta only contains what differs from them.
+    /// Values that changed after the frame was read are still in the next delta.
+    /// </summary>
+    public async Task MarkAsSentAsync(TelemetryFrame frame, IEnumerable<JsonObject> items, CancellationToken ct = default)
+    {
+        // A large device can be divided over several items, so this has to look at each value.
+        var sent = items
+            .SelectMany(item => item["Data"]!.AsObject()
+                .Select(value => ((string?)item["Ip"], (string?)item["DeviceKey"], (string?)value.Key)))
+            .ToHashSet();
+
+        using var scope = _serviceScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        await UpsertSnapshotAsync(db, frame.Rows.FindAll(x => sent.Contains((x.Ip, x.DeviceKey, x.DataKey))), ct);
+    }
+
+    /// <summary>Forgets what was sent, so that the next delta contains every value.</summary>
+    public async Task ForgetSentAsync(CancellationToken ct = default)
     {
         using var scope = _serviceScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM TelemetrySnapshot;", ct);
-
-        await db.Database.ExecuteSqlRawAsync(@"
-            INSERT INTO TelemetrySnapshot (Ip, DeviceKey, DataKey, Source, DataValue, Timestamp)
-            SELECT Ip, DeviceKey, DataKey, Source, DataValue, Timestamp
-            FROM Telemetry;
-        ", ct);
+        await db.TelemetrySnapshot.ExecuteDeleteAsync(ct);
     }
 
     /// <summary>
@@ -54,7 +67,11 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory, TimeProvider? ti
         return deleted;
     }
 
-    public async Task<JsonArray> GetDeltaAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Reads the values that differ from what was last sent. They stay in every delta until
+    /// <see cref="MarkAsSentAsync"/> is called.
+    /// </summary>
+    public async Task<TelemetryFrame> GetDeltaAsync(CancellationToken ct = default)
     {
         using var scope = _serviceScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -78,21 +95,16 @@ public class DbReader(IServiceScopeFactory serviceScopeFactory, TimeProvider? ti
             .Select(x => x.c)
             .ToListAsync(ct);
 
-        await UpsertSnapshotAsync(rows, ct);
-
-        return GroupRows(rows);
+        return new TelemetryFrame(GroupRows(rows), rows);
     }
 
-    private async Task UpsertSnapshotAsync(List<TelemetryRecord> changed, CancellationToken ct = default)
+    private static async Task UpsertSnapshotAsync(AppDbContext db, List<TelemetryRecord> sent, CancellationToken ct)
     {
-        using var scope = _serviceScopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        if (changed.Count == 0)
+        if (sent.Count == 0)
             return;
 
         // Convert TelemetryRecord -> TelemetrySnapshotRecord
-        var snapshotRows = changed.ConvertAll(static x => new TelemetrySnapshotRecord
+        var snapshotRows = sent.ConvertAll(static x => new TelemetrySnapshotRecord
         {
             Ip = x.Ip,
             DeviceKey = x.DeviceKey,

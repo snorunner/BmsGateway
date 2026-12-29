@@ -15,11 +15,19 @@ public sealed class MessageSizeTests
     private const int MaxBytes = 238_000;
 
     private readonly FakeTimeProvider _time = new();
-    private readonly FakeHubClient _client = new(() => Task.CompletedTask);
+    private readonly FakeHubClient _client;
+    private int _messages;
+    private int _failingMessage;
+    private SendResult? _result;
     private readonly WarningLog _log = new();
 
     // Fixed seed, so that every run uses the same data.
     private readonly Random _random = new(1);
+
+    public MessageSizeTests() =>
+        _client = new(() => ++_messages == _failingMessage
+            ? Task.FromException(new InvalidOperationException("Refused."))
+            : Task.CompletedTask);
 
     [Theory]
     [InlineData(true)]
@@ -56,6 +64,24 @@ public sealed class MessageSizeTests
         Assert.Contains("huge", warning);
         Assert.Contains("large", warning);
         Assert.DoesNotContain(tooLarge, warning);
+
+        // Otherwise it would be tried again forever.
+        Assert.Contains("huge", ValuesOf([.. _result!.Done], "large"));
+        Assert.Empty(_result.Failed);
+    }
+
+    [Fact]
+    public async Task The_result_tells_what_arrived_and_what_failed()
+    {
+        // Two of these do not fit in one message.
+        Dictionary<string, string> Large() => new() { ["key"] = RandomText(150_000) };
+        _failingMessage = 2;
+
+        await SendAsync(false, Item("first", Large()), Item("second", Large()), Item("third", Large()));
+
+        Assert.Equal(["first"], _result!.Done.Select(i => (string?)i["DeviceKey"]));
+        Assert.Equal(["second"], _result.Failed.Select(i => (string?)i["DeviceKey"]));
+        Assert.Equal(2, _messages);
     }
 
     private static Dictionary<string, string> Small => new() { ["key"] = "value" };
@@ -104,7 +130,7 @@ public sealed class MessageSizeTests
         }
 
         Assert.True(send.IsCompleted, "The device stopped responding.");
-        await send;
+        _result = await send;
 
         Assert.All(_client.Bodies, b => Assert.InRange(b.Length, 1, MaxBytes));
 

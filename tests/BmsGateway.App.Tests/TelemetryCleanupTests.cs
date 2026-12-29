@@ -1,8 +1,6 @@
-using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using BmsGateway.App.Options;
 using BmsGateway.App.Workers;
-using BmsGateway.Cloud.Abstractions;
 using BmsGateway.Storage.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -98,18 +96,5 @@ public sealed class TelemetryCleanupTests : IDisposable
             .Single(entry => (string?)entry!["DeviceKey"] == "HealthTelemetry")!["Data"]!;
         Assert.Equal("read_sensors: Refused.", (string?)health["LastFailureReason"]);
         Assert.NotNull(health["LastFailure"]);
-    }
-
-    private sealed class FakeCloud : ICloudEdgeDevice
-    {
-        public ConcurrentQueue<string> Sent { get; } = new();
-
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task SendAsync(JsonNode payload, CancellationToken ct = default)
-        {
-            Sent.Enqueue(payload.ToJsonString());
-            return Task.CompletedTask;
-        }
     }
 }

@@ -44,11 +44,11 @@ public sealed class HubClientLifetimeTests
             _time);
     }
 
-    private Task StartSend(CancellationToken ct = default) =>
+    private Task<SendResult> StartSend(CancellationToken ct = default) =>
         _device.SendAsync(new JsonObject { ["Data"] = "value" }, ct);
 
     /// <summary>Sends one message, moving the clock past the pauses that follow it.</summary>
-    private async Task SendAsync()
+    private async Task<SendResult> SendAsync()
     {
         var send = StartSend();
 
@@ -59,7 +59,7 @@ public sealed class HubClientLifetimeTests
         }
 
         Assert.True(send.IsCompleted, "The device stopped responding.");
-        await send;
+        return await send;
     }
 
     public static TheoryData<Exception> SendErrors => new()
@@ -78,6 +78,17 @@ public sealed class HubClientLifetimeTests
         await SendAsync();
 
         Assert.Equal([true, false], _clients.Select(c => c.IsDisposed));
+    }
+
+    [Theory]
+    [MemberData(nameof(SendErrors))]
+    public async Task The_caller_is_told_whether_everything_was_sent(Exception error)
+    {
+        _sendError = error;
+        Assert.NotEmpty((await SendAsync()).Failed);
+
+        _sendError = null;
+        Assert.Empty((await SendAsync()).Failed);
     }
 
     // Otherwise it could keep reconnecting during the pause.
