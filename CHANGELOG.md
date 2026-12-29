@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Work in progress:** Veeder-Root TLS-350 consoles behind a serial device server, with the type `VeederRootTls350`. Tank inventory, tank status, active alarms and liquid sensors are read once per minute, and the software version, units and product labels every 6 hours. Only commands that read are ever sent. Built from the manual and never tested with a real console, so do not use it in production yet.
 - Optional `Port` and `SecurityCode` for each entry in `Bms`. They are refused for types that do not use them.
 - Optional `Recording` section, for development. `Capture` saves raw responses in `Data/Raw/captures.db`, and `Replay` answers commands with them without contacting controllers or Azure. With both on, only commands without a saved response are sent.
+- Danfoss leak detectors: the name, ppm value and alarm state of every zone, under keys such as `leak:n1:m3:p18:d1:z2`. This takes one more request per cycle, only for controllers that report having leak detectors.
 - The `captures` command, which searches the saved responses. Any other command is refused, so that a typing mistake does not start polling.
 
 ### Changed

@@ -33,7 +33,22 @@ public sealed class DanfossDeviceClient(
         {
             yield return cmd;
         }
+
+        var controller = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "ReadUnitsAsync", cancellationToken);
+        if (HasEquipment("leaks"))
+            yield return new ClientCommand("ReadLeaksAsync", ReadLeaksAsync);
+
+        // The controller counts its own equipment, so that nothing is requested for equipment it does not have.
+        bool HasEquipment(string count) => controller.Any(c =>
+            int.TryParse(c?["Data"]?[count]?.GetValue<string>(), out var number) && number > 0);
     }
+
+    // These make the controller answer the way it does for its own web interface, which shows more.
+    private static Dictionary<string, string> WebInterfaceParams => new()
+    {
+        ["storeview_only"] = "1",
+        ["version"] = "C"
+    };
 
     private List<(ClientCommand Command, RefreshSchedule Schedule)> CreateLists()
     {
@@ -459,6 +474,44 @@ public sealed class DanfossDeviceClient(
             return null;
 
         return BareParse("meters", response);
+    }
+
+    /// <summary>
+    /// Reads the leak detectors and their zones. The answer also contains sensors, relays and inputs, which are
+    /// skipped because they are already read as points.
+    /// </summary>
+    private async Task<JsonNode?> ReadLeaksAsync(CancellationToken ct)
+    {
+        var response = await SendCommandAsync("read_misc", ct, WebInterfaceParams);
+        if (response is null)
+            return null;
+
+        var dataArray = new JsonArray();
+        foreach (var entry in GetItems("device", response))
+        {
+            if (entry["type"]?.GetValue<string>() != "LEAK")
+                continue;
+
+            dataArray.Add(new JsonObject
+            {
+                ["device_key"] = GetLeakKey(entry),
+                ["data"] = NormalizerService.Normalize(entry)
+            });
+        }
+
+        return new JsonObject { ["data"] = dataArray };
+    }
+
+    /// <summary>
+    /// All zones of a detector have the address of the detector. The first zone also has the same two numbers
+    /// as the detector itself, and only <c>showcombo</c> tells them apart: 0 is a zone.
+    /// </summary>
+    private static string GetLeakKey(JsonObject leak)
+    {
+        var detector = $"leak:n{Get("@node")}:m{Get("@mod")}:p{Get("@point")}:d{Get("@arg1")}";
+        return Get("showcombo") == "0" ? $"{detector}:z{Get("@arg2")}" : detector;
+
+        string Get(string name) => leak[name]?.GetValue<string>() ?? "?";
     }
 
     private async Task<JsonNode?> AlarmDetailAsync(CancellationToken ct)
