@@ -21,6 +21,7 @@ public sealed class DanfossDeviceClient(
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private List<(ClientCommand Command, RefreshSchedule Schedule)>? _lists;
     private readonly Dictionary<string, DriveModel> _driveModels = [];
+    private RefreshSchedule? _equipment;
 
     // The limit in the manual of the controller.
     private const int MaxValuesPerRequest = 100;
@@ -39,6 +40,12 @@ public sealed class DanfossDeviceClient(
         }
 
         var controller = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "ReadUnitsAsync", cancellationToken);
+
+        // Large, so not in every cycle.
+        _equipment ??= new RefreshSchedule(TimeSpan.FromMinutes(15), _timeProvider);
+        if (HasEquipment("refrig") && _equipment.IsDue)
+            yield return new ClientCommand("ReadEquipmentAsync", ReadEquipmentAsync, _equipment.Record);
+
         if (HasEquipment("leaks"))
             yield return new ClientCommand("ReadLeaksAsync", ReadLeaksAsync);
         if (HasEquipment("drives"))
@@ -480,6 +487,36 @@ public sealed class DanfossDeviceClient(
             return null;
 
         return BareParse("meters", response);
+    }
+
+    /// <summary>
+    /// Reads the device list with everything the web interface shows: condenser fans and their VFD, compressors,
+    /// pressures, cut-outs and defrost schedules. It does not replace the normal list, because it lacks the
+    /// suction group of each device.
+    /// </summary>
+    private async Task<JsonNode?> ReadEquipmentAsync(CancellationToken ct)
+    {
+        var response = await SendCommandAsync("read_devices", ct, WebInterfaceParams);
+        if (response is null)
+            return null;
+
+        var dataArray = new JsonArray();
+        foreach (var entry in GetItems("device", response))
+        {
+            string? Get(string name) => entry[name]?.GetValue<string>();
+
+            // The address is not unique here, for example when a condenser has none. The node type tells a rack
+            // (255) from its suction group.
+            var numbers = new[] { "@arg1", "@arg2", "@arg3", "@arg4" }.Select(Get).OfType<string>();
+
+            dataArray.Add(new JsonObject
+            {
+                ["device_key"] = $"equipment:{Get("type") ?? "?"}:nt{Get("@nodetype") ?? "?"}:{string.Join('-', numbers)}",
+                ["data"] = NormalizerService.Normalize(entry)
+            });
+        }
+
+        return new JsonObject { ["data"] = dataArray };
     }
 
     /// <summary>
