@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using BmsGateway.Transport.Clients;
 
 namespace BmsGateway.Transport.Tests;
 
@@ -128,14 +127,16 @@ public sealed class DanfossLegacyTests
               <device nodetype="2" {attribute}="5" node="0" mod="0" point="0" value="68.0"><name>Office</name></device>
             </resp>
             """));
-        controller.Answers["read_hvac_unit"] = """<resp ahindex="9" error="0"><status>Cooling</status></resp>""";
+        controller.AnswerTo = (command, content) => command == "read_hvac_unit"
+            ? $"""<resp ahindex="9" error="0"><status>Status {XElement.Parse(content).Attribute("ahindex")?.Value}</status></resp>"""
+            : null;
 
         await PollTwiceAsync(controller);
 
         Assert.Equal(["2", "5"], Ids(controller, "read_hvac_unit", "ahindex").Distinct());
         Assert.Equal(["2", "5"], Ids(controller, "read_hvac_service", "ahindex").Distinct());
         Assert.Equal(["hvac:2 Sales", "hvac:5 Office"], await GetStoredAsync(controller, "name"));
-        Assert.Equal(["hvac:2 Cooling", "hvac:5 Cooling"], await GetStoredAsync(controller, "status"));
+        Assert.Equal(["hvac:2 Status 2", "hvac:5 Status 5"], await GetStoredAsync(controller, "status"));
     }
 
     [Fact]
@@ -149,7 +150,10 @@ public sealed class DanfossLegacyTests
               <device nodetype="1" comboindex="1" node="0" mod="0" point="0"><name>Relay2</name><index>2</index><type>LIGHTING</type></device>
               <device nodetype="1" comboindex="2" node="0" mod="0" point="0"><name>Relay3</name><index>2</index><type>LIGHTING</type></device>
             </resp>
-            """), ("read_lighting_zone", """<resp error="0"><zone name="Z" type="AK-I/O" /></resp>"""));
+            """));
+        controller.AnswerTo = (command, content) => command == "read_lighting_zone"
+            ? $"""<resp error="0"><zone name="Details {XElement.Parse(content).Attribute("index")?.Value}" /></resp>"""
+            : null;
 
         await PollTwiceAsync(controller);
 
@@ -157,14 +161,17 @@ public sealed class DanfossLegacyTests
             ["lighting:relay1 Relay2", "lighting:relay2 Relay3", "lighting:zone1 Sales", "lighting:zone2 Canopy", "nt1:n2:m0:p1 Relay1"],
             await GetStoredAsync(controller, "name"));
         Assert.Equal(
-            ["lighting:relay1 AK-I/O", "lighting:relay2 AK-I/O", "lighting:zone1 AK-I/O", "lighting:zone2 AK-I/O", "nt1:n2:m0:p1 AK-I/O"],
-            await GetStoredAsync(controller, "zone__@type"));
+            [
+                "lighting:relay1 Details 2", "lighting:relay2 Details 2", "lighting:zone1 Details 1",
+                "lighting:zone2 Details 2", "nt1:n2:m0:p1 Details 1"
+            ],
+            await GetStoredAsync(controller, "zone__@name"));
     }
 
     [Fact]
     public async Task Points_are_requested_in_parts_and_without_valid_only()
     {
-        const int count = DanfossLegacyDeviceClient.MaxPointsPerRequest + 1;
+        const int count = 101; // The limit is 100. Not taken from the client, so that raising it there is noticed.
         var list = string.Concat(Enumerable.Range(1, count)
             .Select(i => $"<sensor><node>1</node><mod>0</mod><point>{i}</point></sensor>"));
         using var controller = Create(("read_sensors", $"<resp>{list}</resp>"));
@@ -218,9 +225,10 @@ public sealed class DanfossLegacyTests
             ("alarm_detail", """<resp error="0"><name>High temperature</name></resp>"""));
 
         controller.StartPolling();
-        await controller.PollAsync(TimeSpan.FromMinutes(50));
+        await controller.PollAsync(TimeSpan.FromMinutes(150));
 
-        Assert.Equal(["7", "8"], Ids(controller, "alarm_detail", "current"));
+        // At 0, 60 and 120 minutes.
+        Assert.Equal(["7", "7", "7", "8", "8", "8"], Ids(controller, "alarm_detail", "current"));
         Assert.Equal(
             ["alarm:ref7 High temperature", "alarm:ref8 High temperature"], await GetStoredAsync(controller, "name"));
     }

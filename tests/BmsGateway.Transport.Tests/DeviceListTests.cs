@@ -16,10 +16,12 @@ public sealed class DeviceListTests
     public async Task Polling_continues_after_a_cleanup(ControllerType type)
     {
         using var controller = new FakeController(type);
+        await controller.Database.StoreAsync("gone", "1", controller.Time.GetUtcNow().UtcDateTime);
         controller.StartPolling();
-        Assert.True(await controller.PollAsync(HalfAnHour, () => controller.ListDependentCount > 0));
 
-        await controller.Database.Reader.CleanDbAsync(TimeSpan.FromDays(3));
+        // Longer than the age limit, so the lists only survive because they were stored again in the meantime.
+        await controller.PollAsync(TimeSpan.FromHours(80), timePerCycle: TimeSpan.FromHours(4));
+        Assert.Equal(1, await controller.Database.Reader.CleanDbAsync(TimeSpan.FromDays(3)));
 
         var before = controller.ListDependentCount;
         Assert.True(await controller.PollAsync(HalfAnHour, () => controller.ListDependentCount > before + 1));

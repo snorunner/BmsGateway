@@ -54,6 +54,42 @@ public sealed class DanfossListTests
             devices.Where(d => d.Contains($":n{Node}:")));
     }
 
+    /// <summary>The answers above do not depend on the request, so this looks at the requests.</summary>
+    [Theory]
+    [InlineData(ControllerType.Danfoss)]
+    [InlineData(ControllerType.DanfossLegacy)]
+    public async Task Values_are_requested_for_the_points_in_the_list_of_the_same_type(ControllerType type)
+    {
+        (string List, string Values, string Element, int[] Points)[] commands =
+        [
+            ("read_sensors", "read_sensor", "sensor", [1, 2]),
+            ("read_relays", "read_relay", "relay", [3]),
+            ("read_inputs", "read_input", "input", [4, 5]),
+            ("read_var_outs", "read_var_out", "var_output", [6])
+        ];
+
+        using var controller = new FakeController(type);
+        foreach (var (list, _, element, points) in commands)
+        {
+            controller.Answers[list] = new XElement("resp",
+                points.Select(p => Item(element, nodeType: "", p, usesAttributes: false))).ToString();
+        }
+
+        controller.StartPolling();
+        await controller.PollAsync(TimeSpan.FromMinutes(1));
+
+        Assert.All(commands, c =>
+        {
+            var requests = controller.Requests(c.Values);
+            Assert.NotEmpty(requests);
+            Assert.All(requests, r => Assert.Equal(
+                c.Points.Select(p => $"{Node}/1/{p}"),
+                XElement.Parse(r).Elements(c.Element)
+                    .Select(e => $"{e.Attribute("node")?.Value}/{e.Attribute("mod")?.Value}/{e.Attribute("point")?.Value}")
+                    .Order(StringComparer.Ordinal)));
+        });
+    }
+
     [Fact]
     public async Task A_single_hvac_unit_is_requested()
     {

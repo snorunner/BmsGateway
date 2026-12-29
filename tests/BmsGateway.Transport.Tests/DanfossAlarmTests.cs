@@ -23,6 +23,30 @@ public sealed class DanfossAlarmTests
         Assert.Equal(refs.Select(r => $"Danfoss:alarm:ref{r}"), devices.Where(d => d.StartsWith("Danfoss:alarm:")));
     }
 
+    [Theory]
+    [InlineData(ControllerType.Danfoss)]
+    [InlineData(ControllerType.DanfossLegacy)]
+    public async Task At_most_10_alarms_are_read_per_cycle(ControllerType type)
+    {
+        using var controller = new FakeController(type);
+        SetActive(controller, Enumerable.Range(101, 23).Select(i => i.ToString()));
+        controller.StartPolling();
+
+        await controller.PollAsync(TimeSpan.FromMinutes(5));
+
+        // Every cycle has one summary.
+        var alarmsPerCycle = new List<int>();
+        foreach (var command in controller.Commands)
+        {
+            if (command == "alarm_summary")
+                alarmsPerCycle.Add(0);
+            else if (command == "alarm_detail")
+                alarmsPerCycle[^1]++;
+        }
+
+        Assert.Equal([10, 10, 3], alarmsPerCycle.Where(count => count > 0));
+    }
+
     [Fact]
     public async Task An_alarm_that_stays_active_is_read_again_every_hour()
     {

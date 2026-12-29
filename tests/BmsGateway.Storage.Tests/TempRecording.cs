@@ -1,6 +1,7 @@
 using BmsGateway.Storage.Recording;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace BmsGateway.Storage.Tests;
 
@@ -17,8 +18,14 @@ internal sealed class TempRecording : IDisposable, IDbContextFactory<RecordingDb
 
     public RecordingStore Store { get; }
 
+    /// <summary>Gets told about everything that is saved from then on.</summary>
+    public List<IInterceptor> Interceptors { get; } = [];
+
     public RecordingDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<RecordingDbContext>().UseSqlite($"Data Source={_path}").Options);
+        new(new DbContextOptionsBuilder<RecordingDbContext>()
+            .UseSqlite($"Data Source={_path}")
+            .AddInterceptors(Interceptors)
+            .Options);
 
     /// <summary>Everything that was captured, oldest first.</summary>
     public List<RawExchange> GetAll()

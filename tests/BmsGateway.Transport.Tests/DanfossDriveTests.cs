@@ -60,11 +60,15 @@ public sealed class DanfossDriveTests
     public async Task The_parameters_of_a_model_are_requested_once_a_day()
     {
         using var controller = await PollAsync();
-        await controller.PollAsync(TimeSpan.FromHours(3));
+        var cycle = TimeSpan.FromMinutes(30);
+        await controller.PollAsync(TimeSpan.FromHours(23), timePerCycle: cycle);
 
         var request = XElement.Parse(Assert.Single(controller.Requests("read_parm_info")));
         Assert.Equal("FC-103_031x", request.Attribute("device_id")?.Value);
         Assert.True(controller.Count("read_val") > 10);
+
+        await controller.PollAsync(TimeSpan.FromHours(2), timePerCycle: cycle);
+        Assert.Equal(2, controller.Count("read_parm_info"));
     }
 
     [Fact]

@@ -72,13 +72,13 @@ public sealed class DanfossLightingTests
 
         Assert.Equal(
             [
-                "Danfoss:lighting:zone1 PWRLK",
-                "Danfoss:lighting:zone2 PWRLK",
-                "Danfoss:nt1:n6:m2:p10 PWRLK",
-                "Danfoss:nt1:n6:m2:p9 PWRLK",
-                "Danfoss:nt1:n7:m1:p9 PWRLK"
+                "Danfoss:lighting:zone1 Details 1",
+                "Danfoss:lighting:zone2 Details 2",
+                "Danfoss:nt1:n6:m2:p10 Details 2",
+                "Danfoss:nt1:n6:m2:p9 Details 1",
+                "Danfoss:nt1:n7:m1:p9 Details 1"
             ],
-            await GetStoredAsync(controller, "zone__@type"));
+            await GetStoredAsync(controller, "zone__@name"));
     }
 
     [Fact]
@@ -99,7 +99,9 @@ public sealed class DanfossLightingTests
     {
         var controller = new FakeController(ControllerType.Danfoss);
         controller.Answers["read_lighting"] = lighting;
-        controller.Answers["read_lighting_zone"] = """<resp error="0"><zone name="Zone" type="PWRLK" status="On" /></resp>""";
+        controller.AnswerTo = (command, content) => command == "read_lighting_zone"
+            ? $"""<resp error="0"><zone name="Details {XElement.Parse(content).Attribute("index")?.Value}" type="PWRLK" status="On" /></resp>"""
+            : null;
         controller.StartPolling();
 
         // The second list is only requested after the zones of the first cycle are stored.

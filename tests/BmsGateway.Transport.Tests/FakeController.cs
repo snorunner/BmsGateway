@@ -54,7 +54,7 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
     public Dictionary<string, string> Answers { get; } = [];
 
     /// <summary>Answers that depend on more than the command. Null for the usual answer.</summary>
-    public Func<string, string, string?> AnswerTo { get; init; } = (_, _) => null;
+    public Func<string, string, string?> AnswerTo { get; set; } = (_, _) => null;
 
     /// <summary>The encoding of the answers. They never say which one it is.</summary>
     public Encoding AnswerEncoding { get; init; } = Encoding.UTF8;
@@ -65,6 +65,9 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
 
     /// <summary>The number of requests that arrived.</summary>
     public int TotalCount => _requests.Count;
+
+    /// <summary>Every command, in the order they arrived.</summary>
+    public IReadOnlyList<string> Commands => [.. _requests.Select(r => r.Command)];
 
     public int Count(string command) => _requests.Count(r => r.Command == command);
 
@@ -95,10 +98,13 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
             Ip, _type.ToString(), client, Database.ScopeFactory, NullLogger<BmsHandler>.Instance, Time);
     }
 
-    /// <summary>Lets the handler poll for a while. Stops early once the condition is met.</summary>
-    public async Task<bool> PollAsync(TimeSpan duration, Func<bool>? until = null)
+    /// <summary>
+    /// Lets the handler poll for a while. Stops early once the condition is met. There is one polling cycle per
+    /// step, so long steps make long durations fast.
+    /// </summary>
+    public async Task<bool> PollAsync(TimeSpan duration, Func<bool>? until = null, TimeSpan? timePerCycle = null)
     {
-        var step = TimeSpan.FromSeconds(Math.Max(10, duration.TotalSeconds / 150));
+        var step = timePerCycle ?? TimeSpan.FromSeconds(Math.Max(10, duration.TotalSeconds / 150));
 
         for (var elapsed = TimeSpan.Zero; elapsed < duration; elapsed += step)
         {

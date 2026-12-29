@@ -1,6 +1,7 @@
 using System.Text;
 using BmsGateway.Storage.Recording;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 
 namespace BmsGateway.Storage.Tests;
@@ -112,10 +113,14 @@ public sealed class RecordingStoreTests : IDisposable
         Assert.Equal(["good", "error 3", "error 4", "error 5"], Responses);
     }
 
+    /// <summary>The database only sometimes fails when written to at the same time, so this looks at the writes.</summary>
     [Fact]
-    public async Task Controllers_can_be_captured_at_the_same_time()
+    public async Task Controllers_captured_at_the_same_time_are_saved_one_after_another()
     {
-        await Task.WhenAll(Enumerable.Range(0, 100).Select(i => Task.Run(() => _recording.Store.SaveAsync(new RawExchange
+        var writes = new SlowWrites();
+        _recording.Interceptors.Add(writes);
+
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() => _recording.Store.SaveAsync(new RawExchange
         {
             DeviceType = "Danfoss",
             Ip = $"192.0.2.{i % 10}",
@@ -124,7 +129,36 @@ public sealed class RecordingStoreTests : IDisposable
             RawResponse = [1]
         }))));
 
-        Assert.Equal(100, _recording.GetAll().Count);
+        Assert.Equal(20, _recording.GetAll().Count);
+        Assert.Equal(1, writes.MostAtOnce);
+    }
+
+    /// <summary>Makes every write take long enough to overlap with others, if nothing prevents that.</summary>
+    private sealed class SlowWrites : SaveChangesInterceptor
+    {
+        private readonly Lock _lock = new();
+        private int _current;
+
+        public int MostAtOnce { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            lock (_lock)
+                MostAtOnce = Math.Max(MostAtOnce, ++_current);
+
+            await Task.Delay(20, cancellationToken);
+            return result;
+        }
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            lock (_lock)
+                _current--;
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Fact]

@@ -43,10 +43,13 @@ internal sealed class FakeConsole : IDisposable
 
     /// <summary>
     /// A console that answers every command with a complete message. The answer repeats the function code, but
-    /// not the security code before it.
+    /// not the security code before it. The connection stays open until the other side hangs up.
     /// </summary>
     public static FakeConsole Answering(Func<string, string> getData) => new(async (command, stream, ct) =>
-        await stream.WriteAsync(Message(command[^6..], getData(command[^6..])), ct));
+    {
+        await stream.WriteAsync(Message(command[^6..], getData(command[^6..])), ct);
+        await Task.Delay(Timeout.Infinite, ct);
+    });
 
     public static FakeConsole Silent() => new((_, _, ct) => Task.Delay(Timeout.Infinite, ct));
 
