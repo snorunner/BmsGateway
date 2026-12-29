@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Danfoss leak detectors: the name, ppm value and alarm state of every zone, under keys such as `leak:n1:m3:p18:d1:z2`. This takes one more request per cycle, only for controllers that report having leak detectors.
 - Danfoss drives (VFDs) on the field bus: all their read-only parameters, such as frequency, power, energy, running hours, temperatures and alarm words, under the name of the parameter. This takes one more request per drive and cycle, plus one per drive model and day, only for controllers that report having drives.
 - Danfoss equipment details that the web interface shows: condenser fans with their VFD speed (`fans__inv_pct`, in tenths of a percent), compressors, suction and discharge pressures, cut-outs and defrost schedules, under keys such as `equipment:COND:nt2:1`. This takes one more request every 15 minutes, only for controllers with refrigeration.
+- The health of Danfoss controllers under the key `system_status`: the number of nodes offline, a low battery, a cleared database, overrides, critical alarms and network failures. This takes one more request per cycle.
 - The `captures` command, which searches the saved responses. Any other command is refused, so that a typing mistake does not start polling.
 
 ### Changed

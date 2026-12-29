@@ -95,6 +95,7 @@ public sealed class DanfossDeviceClient(
 
     private IEnumerable<ClientCommand> GetContinuousCommands()
     {
+        yield return new ClientCommand("ReadSystemStatusAsync", ct => ReadSystemStatusAsync(ct));
         yield return new ClientCommand("AlarmSummaryAsync", ct => AlarmSummaryAsync(ct));
         yield return new ClientCommand("ReadLightingAsync", ct => ReadLightingAsync(ct));
         yield return new ClientCommand("ReadHvacAsync", ct => ReadHvacAsync(ct));
@@ -158,6 +159,15 @@ public sealed class DanfossDeviceClient(
             return null;
 
         return InjectedNodetypeParse("3", "var_output", response);
+    }
+
+    private async Task<JsonNode?> ReadSystemStatusAsync(CancellationToken ct)
+    {
+        var response = await SendCommandAsync("read_system_status", ct);
+        if (response is null)
+            return null;
+
+        return BareParse("system_status", response);
     }
 
     private async Task<JsonNode?> AlarmSummaryAsync(CancellationToken ct)
