@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Xml;
 using System.Xml.Linq;
 using BmsGateway.Transport.Abstractions;
 
@@ -49,27 +48,14 @@ public class DanfossLegacyProtocol
         return request;
     }
 
-    public async Task<JsonNode?> ParseResponseAsync(
+    public Task<TransportResult<JsonNode>> ParseResponseAsync(
         TransportResult<HttpResponseMessage> response,
-        CancellationToken cancellationToken)
-    {
-        if (!response.IsSuccess || response.Value is null)
-            return null;
-
-        try
-        {
-            var body = await response.Value.Content.ReadAsByteArrayAsync(cancellationToken);
-
-            var xmlDoc = new XmlDocument();
-            xmlDoc.LoadXml(Decode(body));
-
-            return JsonNode.Parse(Newtonsoft.Json.JsonConvert.SerializeXmlNode(xmlDoc));
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
-    }
+        CancellationToken cancellationToken) =>
+        ResponseReader.ReadAsync(
+            response,
+            async content => Decode(await content.ReadAsByteArrayAsync(cancellationToken)),
+            DanfossProtocol.ParseXml,
+            cancellationToken);
 
     public static bool IsUnknownCommand(JsonNode response) =>
         response["resp"] is JsonObject answer && answer["@error"]?.GetValue<string>() == UnknownCommand;

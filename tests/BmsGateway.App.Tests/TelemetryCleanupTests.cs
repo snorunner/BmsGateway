@@ -85,6 +85,21 @@ public sealed class TelemetryCleanupTests : IDisposable
         Assert.DoesNotContain("expiring", _cloud.Sent.Last(m => m.Contains("current")));
     }
 
+    [Fact]
+    public async Task The_reason_of_a_failed_request_is_sent_with_the_health_status()
+    {
+        _metrics.RequestFailed("192.0.2.1", "read_sensors", "Refused.");
+
+        await _worker.StartAsync(default);
+        await RunUntilSentAsync(messages: 1);
+        await _worker.StopAsync(default);
+
+        var health = JsonNode.Parse(_cloud.Sent.First())!.AsArray()
+            .Single(entry => (string?)entry!["DeviceKey"] == "HealthTelemetry")!["Data"]!;
+        Assert.Equal("read_sensors: Refused.", (string?)health["LastFailureReason"]);
+        Assert.NotNull(health["LastFailure"]);
+    }
+
     private sealed class FakeCloud : ICloudEdgeDevice
     {
         public ConcurrentQueue<string> Sent { get; } = new();

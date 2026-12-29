@@ -41,6 +41,7 @@ public sealed class DeviceRegistrationTests : IDisposable
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration.AddInMemoryCollection(settings);
         builder.Services.AddSingleton(_database.Reader);
+        builder.Services.AddSingleton<MetricsTracker>();
         builder.Services.Configure<BmsOptions>(builder.Configuration.GetSection(BmsOptions.SectionName));
 
         // Added before anything else, so that no client can reach the network.
@@ -146,6 +147,32 @@ public sealed class DeviceRegistrationTests : IDisposable
 
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resting);
+    }
+
+    [Theory]
+    [InlineData("Danfoss", "read_sensors")]
+    [InlineData("DanfossLegacy", "read_sensors")]
+    [InlineData("EmersonE2", "E2.GetControllerList")]
+    [InlineData("EmersonE3", "GetSessionID")]
+    public async Task The_health_status_says_which_request_failed_and_why(string type, string expectedCommand)
+    {
+        using var host = CreateHost((Ip, type));
+        var metrics = host.Services.GetRequiredService<MetricsTracker>();
+        var client = host.Services.GetRequiredKeyedService<IBmsClient>(Ip);
+        await using var commands = client.GetPollingSequenceAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await commands.MoveNextAsync());
+
+        _network.Answer = HttpStatusCode.InternalServerError;
+        await commands.Current.Action(CancellationToken.None);
+
+        Assert.StartsWith($"{expectedCommand}: ", metrics.GetHealthForIp(Ip).LastFailureReason);
+        Assert.Contains("500", metrics.GetHealthForIp(Ip).LastFailureReason);
+
+        // An empty page, which is a success for everything below the client.
+        _network.Answer = HttpStatusCode.OK;
+        await commands.Current.Action(CancellationToken.None);
+
+        Assert.Contains("could not be read", metrics.GetHealthForIp(Ip).LastFailureReason);
     }
 
     [Fact]

@@ -33,6 +33,6 @@ public sealed class HttpTransport : PacedTransport<HttpRequestMessage, HttpRespo
 
         return response.IsSuccessStatusCode
             ? TransportResult<HttpResponseMessage>.Success(response)
-            : TransportResult<HttpResponseMessage>.Failure(response, $"Request failed with status code: {response.StatusCode}");
+            : TransportResult<HttpResponseMessage>.Failure(response, $"Request failed with status code: {(int)response.StatusCode} {response.StatusCode}");
     }
 }

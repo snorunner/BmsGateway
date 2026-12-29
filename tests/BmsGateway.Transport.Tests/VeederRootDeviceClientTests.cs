@@ -54,7 +54,7 @@ public sealed class VeederRootDeviceClientTests : IDisposable, ITransport<TcpReq
     private async Task PollAsync(TimeSpan duration)
     {
         _handler ??= new BmsHandler(
-            Ip, "VeederRootTls350", new VeederRootDeviceClient(this, new VeederRootProtocol(), timeProvider: _time),
+            Ip, "VeederRootTls350", new VeederRootDeviceClient(this, new VeederRootProtocol(), Ip, new IgnoredHealth(), timeProvider: _time),
             _database.ScopeFactory, NullLogger<BmsHandler>.Instance, _time);
 
         for (var elapsed = TimeSpan.Zero; elapsed <= duration; elapsed += TimeSpan.FromSeconds(10))

@@ -21,6 +21,7 @@ public abstract class PacedTransport<TRequest, TResponse> : ITransport<TRequest,
 
     private readonly StateMachine<TransportState, TransportTrigger> _stateMachine;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
+    private string? _lastFailure;
 
     public TransportState CurrentState => _stateMachine.State;
     public event EventHandler<TransportState>? StateChanged;
@@ -136,22 +137,26 @@ public abstract class PacedTransport<TRequest, TResponse> : ITransport<TRequest,
         {
             result = await SendCoreAsync(request, cancellationToken);
             nextTrigger = result.IsSuccess ? TransportTrigger.Success : TransportTrigger.Fault;
+            if (!result.IsSuccess)
+                _lastFailure = result.ErrorMessage;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The caller cancelled the request, so there is no result to return.
             throw;
         }
-        catch (BrokenCircuitException)
+        catch (BrokenCircuitException e)
         {
             _logger.LogWarning("Excessive failures on IP {IP}. Resting for {Seconds} seconds", _endpointName, _breakDelay.TotalSeconds);
-            result = TransportResult<TResponse>.Failure("The circuit was opened by the retry policy.");
+            result = TransportResult<TResponse>.Failure(
+                $"Not sent, because too many requests failed. The last reason: {_lastFailure ?? e.InnerException?.Message ?? "unknown"}");
             await Task.Delay(_breakDelay, cancellationToken);
             _logger.LogInformation("Break over for IP {IP}", _endpointName);
         }
         catch (Exception e)
         {
-            result = TransportResult<TResponse>.Failure($"An unexpected error occurred while sending: {e.Message}");
+            _lastFailure = $"An unexpected error occurred while sending: {e.Message}";
+            result = TransportResult<TResponse>.Failure(_lastFailure);
         }
         finally
         {

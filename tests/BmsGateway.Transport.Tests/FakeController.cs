@@ -9,7 +9,6 @@ using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Clients;
 using BmsGateway.Transport.Handlers;
 using BmsGateway.Transport.Http;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace BmsGateway.Transport.Tests;
@@ -50,6 +49,18 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
     /// <summary>Decides which commands fail. Every command succeeds by default.</summary>
     public Func<string, bool> Fails { get; set; } = _ => false;
 
+    /// <summary>Decides which commands are never answered. Use it with a short <see cref="Timeout"/>.</summary>
+    public Func<string, bool> Hangs { get; init; } = _ => false;
+
+    /// <summary>How long the client waits for an answer, in real time.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(100);
+
+    /// <summary>Commands that are answered with an error status.</summary>
+    public Dictionary<string, HttpStatusCode> Statuses { get; } = [];
+
+    /// <summary>The warnings and errors of the handler and the client.</summary>
+    public WarningLog Log { get; } = new();
+
     /// <summary>Replaces the default answer to a command.</summary>
     public Dictionary<string, string> Answers { get; } = [];
 
@@ -88,14 +99,14 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
         var transport = Wrap(_transport);
         IBmsClient client = _type switch
         {
-            ControllerType.E2 => new E2DeviceClient(transport, Ip, Database.Reader, Time),
-            ControllerType.E3 => new E3DeviceClient(transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Time),
-            ControllerType.DanfossLegacy => new DanfossLegacyDeviceClient(transport, Ip, Database.Reader, Time),
-            _ => new DanfossDeviceClient(transport, Ip, Database.Reader, Time)
+            ControllerType.E2 => new E2DeviceClient(transport, Ip, Database.Reader, Log.For<E2DeviceClient>(), new IgnoredHealth(), Time),
+            ControllerType.E3 => new E3DeviceClient(transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Log.For<E3DeviceClient>(), new IgnoredHealth(), Time),
+            ControllerType.DanfossLegacy => new DanfossLegacyDeviceClient(transport, Ip, Database.Reader, Log.For<DanfossLegacyDeviceClient>(), new IgnoredHealth(), Time),
+            _ => new DanfossDeviceClient(transport, Ip, Database.Reader, Log.For<DanfossDeviceClient>(), new IgnoredHealth(), Time)
         };
 
         _handler = new BmsHandler(
-            Ip, _type.ToString(), client, Database.ScopeFactory, NullLogger<BmsHandler>.Instance, Time);
+            Ip, _type.ToString(), client, Database.ScopeFactory, Log.For<BmsHandler>(), Time);
     }
 
     /// <summary>
@@ -130,7 +141,7 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
     }
 
     public HttpClient CreateClient(string name) =>
-        new(this, disposeHandler: false) { BaseAddress = new Uri($"http://{Ip}/") };
+        new(this, disposeHandler: false) { BaseAddress = new Uri($"http://{Ip}/"), Timeout = Timeout };
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -145,6 +156,12 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
 
         if (Fails(command))
             throw new HttpRequestException("Offline.");
+
+        if (Hangs(command))
+            await Task.Delay(System.Threading.Timeout.Infinite, cancellationToken);
+
+        if (Statuses.TryGetValue(command, out var status))
+            return new HttpResponseMessage(status);
 
         // What a real 255 does.
         if (_type == ControllerType.DanfossLegacy

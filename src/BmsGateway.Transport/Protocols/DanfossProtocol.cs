@@ -52,26 +52,20 @@ public class DanfossProtocol
         return request;
     }
 
-    public async Task<JsonNode?> ParseResponseAsync(
+    public Task<TransportResult<JsonNode>> ParseResponseAsync(
         TransportResult<HttpResponseMessage> response,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        ResponseReader.ReadAsync(
+            response,
+            content => content.ReadAsStringAsync(cancellationToken),
+            ParseXml,
+            cancellationToken);
+
+    internal static JsonNode? ParseXml(string xml)
     {
-        if (!response.IsSuccess || response.Value is null)
-            return null;
+        var xmlDoc = new XmlDocument();
+        xmlDoc.LoadXml(xml);
 
-        try
-        {
-            var xmlString = await response.Value.Content.ReadAsStringAsync(cancellationToken);
-
-            var xmlDoc = new XmlDocument();
-            xmlDoc.LoadXml(xmlString);
-
-            var jsonText = Newtonsoft.Json.JsonConvert.SerializeXmlNode(xmlDoc);
-            return JsonNode.Parse(jsonText);
-        }
-        catch
-        {
-            return null;
-        }
+        return JsonNode.Parse(Newtonsoft.Json.JsonConvert.SerializeXmlNode(xmlDoc));
     }
 }

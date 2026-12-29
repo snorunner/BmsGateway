@@ -141,18 +141,52 @@ public sealed class VeederRootPipelineTests
     [Fact]
     public async Task The_health_status_follows_the_console()
     {
-        using var healthy = FakeConsole.Answering(_ => "");
+        using var healthy = FakeConsole.Answering(_ => "11");
+        using var old = new FakeConsole(async (_, stream, ct) => await stream.WriteAsync(FakeConsole.UnknownCommand, ct));
         using var failing = FakeConsole.HangingUp();
+        using var unreadable = FakeConsole.Answering(_ => "");
         using var host = CreateHost(healthy.Endpoint.Port);
         var metrics = host.Services.GetRequiredService<MetricsTracker>();
-        await using var toHealthy = Connect(host, healthy.Endpoint, TimeSpan.FromSeconds(10));
-        await using var toFailing = Connect(host, failing.Endpoint, TimeSpan.FromSeconds(10));
 
-        await toHealthy.SendAsync(Request);
+        await ReadUnitsAsync(healthy);
         Assert.Equal("Healthy", metrics.GetHealthForIp(Ip).Status);
 
-        await toFailing.SendAsync(Request);
+        await ReadUnitsAsync(failing);
         Assert.Equal("DegradedOrOpen", metrics.GetHealthForIp(Ip).Status);
+
+        await ReadUnitsAsync(old); // Does not know the report, but works.
+        Assert.Equal("Healthy", metrics.GetHealthForIp(Ip).Status);
+
+        await Assert.ThrowsAsync<FormatException>(() => ReadUnitsAsync(unreadable));
+        Assert.Equal("DegradedOrOpen", metrics.GetHealthForIp(Ip).Status);
+        Assert.Contains("Units: The answer could not be read", metrics.GetHealthForIp(Ip).LastFailureReason);
+
+        async Task ReadUnitsAsync(FakeConsole console)
+        {
+            await using var transport = Connect(host, console.Endpoint, TimeSpan.FromSeconds(10));
+            var client = new VeederRootDeviceClient(transport, new VeederRootProtocol(), Ip, metrics);
+
+            await foreach (var command in client.GetPollingSequenceAsync(CancellationToken.None))
+            {
+                if (command.Name == nameof(VeederRootReport.Units))
+                    await command.Action(CancellationToken.None);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_health_status_says_which_report_failed_and_why()
+    {
+        using var console = FakeConsole.HangingUp();
+        using var host = CreateHost(console.Endpoint.Port);
+        var client = host.Services.GetRequiredKeyedService<IBmsClient>(Ip);
+        await using var commands = client.GetPollingSequenceAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await commands.MoveNextAsync());
+
+        await commands.Current.Action(CancellationToken.None);
+
+        var reason = host.Services.GetRequiredService<MetricsTracker>().GetHealthForIp(Ip).LastFailureReason;
+        Assert.Matches("^SoftwareVersion: .+", reason);
     }
 
     private static IPEndPoint GetClosedPort()

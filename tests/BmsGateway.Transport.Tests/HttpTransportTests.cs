@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Http;
+using Polly.CircuitBreaker;
 
 namespace BmsGateway.Transport.Tests;
 
@@ -55,6 +56,22 @@ public sealed class HttpTransportTests
         Assert.False(failed.IsSuccess);
         Assert.Contains("Offline.", failed.ErrorMessage);
         Assert.True((await transport.SendAsync(Request())).IsSuccess);
+    }
+
+    /// <summary>That the breaker is open says nothing about what is wrong with the controller.</summary>
+    [Fact]
+    public async Task While_the_breaker_is_open_the_reason_is_the_failure_before_it()
+    {
+        Exception error = new HttpRequestException("Offline.");
+        await using var transport = Create(_ => throw error);
+        await transport.SendAsync(Request());
+
+        error = new BrokenCircuitException();
+        await transport.SendAsync(Request());
+        var result = await transport.SendAsync(Request());
+
+        Assert.StartsWith("Not sent", result.ErrorMessage);
+        Assert.EndsWith("Offline.", result.ErrorMessage);
     }
 
     [Theory]

@@ -25,6 +25,8 @@ public sealed class VeederRootDeviceClient : IBmsClient
 
     private readonly ITransport<TcpRequest, byte[]> _transport;
     private readonly VeederRootProtocol _protocol;
+    private readonly string _ip;
+    private readonly IRequestHealth _health;
     private readonly ILogger<VeederRootDeviceClient> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly List<(ClientCommand Command, RefreshSchedule Schedule)> _lists = [];
@@ -34,11 +36,15 @@ public sealed class VeederRootDeviceClient : IBmsClient
     public VeederRootDeviceClient(
         ITransport<TcpRequest, byte[]> transport,
         VeederRootProtocol protocol,
+        string deviceIp,
+        IRequestHealth health,
         ILogger<VeederRootDeviceClient>? logger = null,
         TimeProvider? timeProvider = null)
     {
         _transport = transport;
         _protocol = protocol;
+        _ip = deviceIp;
+        _health = health;
         _logger = logger ?? NullLogger<VeederRootDeviceClient>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -113,17 +119,29 @@ public sealed class VeederRootDeviceClient : IBmsClient
         var result = await _transport.SendAsync(_protocol.CreateRequest(report), ct);
         if (!result.IsSuccess)
         {
-            _logger.LogWarning("Could not read {Report}: {Reason}", report, result.ErrorMessage);
+            var reason = result.ErrorMessage ?? "unknown";
+            _logger.LogWarning("Request {Command} to IP {IP} failed: {Reason}", report, _ip, reason);
+            _health.RequestFailed(_ip, report.ToString(), reason);
             return null;
         }
 
-        if (VeederRootProtocol.GetData(result.Value!) is not { } data)
+        try
         {
-            _logger.LogWarning("The console does not know the report {Report}. Its software may be too old.", report);
-            return [];
-        }
+            List<JsonObject> devices = [];
+            if (VeederRootProtocol.GetData(result.Value!) is { } data)
+                devices = [.. parse(data)];
+            else
+                _logger.LogWarning("The console does not know the report {Report}. Its software may be too old.", report);
 
-        return [.. parse(data)];
+            _health.RequestSucceeded(_ip);
+            return devices;
+        }
+        catch (Exception e)
+        {
+            // The handler logs it.
+            _health.RequestFailed(_ip, report.ToString(), $"The answer could not be read. {e.Message}");
+            throw;
+        }
     }
 
     private static JsonObject? ToResult(List<JsonObject>? devices) =>
