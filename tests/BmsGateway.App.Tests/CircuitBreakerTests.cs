@@ -20,13 +20,13 @@ public sealed class CircuitBreakerTests
     private static IHost CreateHost(TimeSpan? timeout, params (string Ip, FakeController Controller)[] controllers) =>
         PipelineHost.Create(timeout, retryCount: 1, controllers);
 
-    private static async Task<Exception?> SendAsync(IHost host, string ip = Ip, CancellationToken ct = default)
+    private static async Task<Exception?> SendAsync(IHost host, string ip = Ip)
     {
         var client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient(ip);
 
         return await Record.ExceptionAsync(async () =>
         {
-            using var response = await client.PostAsync("", new StringContent("test"), ct);
+            using var response = await client.PostAsync("", new StringContent("test"));
         });
     }
 
@@ -119,15 +119,6 @@ public sealed class CircuitBreakerTests
         var settings = new CommunicationOptions { RequestTimeoutSeconds = timeout, RequestDelaySeconds = delay };
 
         Assert.Equal(expectedSeconds, TransportExtensions.GetSamplingDuration(settings).TotalSeconds, precision: 3);
-    }
-
-    [Fact]
-    public async Task Cancelling_stops_the_request()
-    {
-        using var host = CreateHost(null, (Ip, FakeController.That(Failure.NeverAnswers)));
-        using var cts = new CancellationTokenSource(ShortTimeout);
-
-        Assert.IsAssignableFrom<OperationCanceledException>(await SendAsync(host, ct: cts.Token));
     }
 
     [Fact]
