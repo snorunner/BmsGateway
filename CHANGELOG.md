@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Optional `Port` and `SecurityCode` for each entry in `Bms`. They are refused for types that do not use them.
 - Optional `Recording` section, for development. `Capture` saves raw responses in `Data/Raw/captures.db`, and `Replay` answers commands with them without contacting controllers or Azure. With both on, only commands without a saved response are sent.
 - Danfoss leak detectors: the name, ppm value and alarm state of every zone, under keys such as `leak:n1:m3:p18:d1:z2`. This takes one more request per cycle, only for controllers that report having leak detectors.
+- Danfoss drives (VFDs) on the field bus: all their read-only parameters, such as frequency, power, energy, running hours, temperatures and alarm words, under the name of the parameter. This takes one more request per drive and cycle, plus one per drive model and day, only for controllers that report having drives.
 - The `captures` command, which searches the saved responses. Any other command is refused, so that a typing mistake does not start polling.
 
 ### Changed

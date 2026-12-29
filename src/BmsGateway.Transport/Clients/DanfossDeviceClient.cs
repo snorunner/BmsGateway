@@ -20,6 +20,10 @@ public sealed class DanfossDeviceClient(
     private readonly DbReader _dbReader = dbReader;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private List<(ClientCommand Command, RefreshSchedule Schedule)>? _lists;
+    private readonly Dictionary<string, DriveModel> _driveModels = [];
+
+    // The limit in the manual of the controller.
+    private const int MaxValuesPerRequest = 100;
 
     public async IAsyncEnumerable<ClientCommand> GetPollingSequenceAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -37,6 +41,8 @@ public sealed class DanfossDeviceClient(
         var controller = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "ReadUnitsAsync", cancellationToken);
         if (HasEquipment("leaks"))
             yield return new ClientCommand("ReadLeaksAsync", ReadLeaksAsync);
+        if (HasEquipment("drives"))
+            yield return new ClientCommand("ReadDrivesAsync", ReadDrivesAsync);
 
         // The controller counts its own equipment, so that nothing is requested for equipment it does not have.
         bool HasEquipment(string count) => controller.Any(c =>
@@ -514,6 +520,101 @@ public sealed class DanfossDeviceClient(
         string Get(string name) => leak[name]?.GetValue<string>() ?? "?";
     }
 
+    /// <summary>
+    /// Reads every parameter of the drives on the field bus that cannot be changed: speed, power, energy, running
+    /// hours, temperatures, alarms and so on. Settings are left out.
+    /// </summary>
+    private async Task<JsonNode?> ReadDrivesAsync(CancellationToken ct)
+    {
+        var devices = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "ReadDevicesAsync", ct);
+        var dataArray = new JsonArray();
+
+        foreach (var device in devices)
+        {
+            string? Get(string name) => device?["Data"]?[name]?.GetValue<string>();
+
+            if (Get("type") != "DRIVE" || Get("@nodetype") is not { } nodeType || Get("@node") is not { } node
+                || Get("@device_id") is not { Length: > 0 } model)
+            {
+                continue;
+            }
+
+            var data = new JsonObject();
+            foreach (var parameters in (await GetDriveParametersAsync(model, ct)).Chunk(MaxValuesPerRequest))
+            {
+                var response = await SendCommandAsync("read_val", ct, modifyXml: element => element.Add(
+                    parameters.Select(p => new XElement("val",
+                        new XAttribute("nodetype", nodeType),
+                        new XAttribute("node", node),
+                        new XAttribute("cid", p.Cid),
+                        new XAttribute("vid", p.Vid)))));
+
+                if (response is not null)
+                    AddValues(response, data);
+            }
+
+            if (data.Count > 0)
+            {
+                dataArray.Add(new JsonObject
+                {
+                    ["device_key"] = $"nt{nodeType}:n{node}:m{Get("@mod") ?? "?"}:p{Get("@point") ?? "?"}",
+                    ["data"] = data
+                });
+            }
+        }
+
+        return dataArray.Count > 0 ? new JsonObject { ["data"] = dataArray } : null;
+    }
+
+    /// <summary>The parameters only depend on the model, and the answer is large, so they are kept for a day.</summary>
+    private async Task<IReadOnlyList<(string Cid, string Vid)>> GetDriveParametersAsync(string model, CancellationToken ct)
+    {
+        if (!_driveModels.TryGetValue(model, out var known))
+            _driveModels[model] = known = new DriveModel(new RefreshSchedule(TimeSpan.FromDays(1), _timeProvider));
+
+        if (!known.Schedule.IsDue)
+            return known.Parameters;
+
+        var response = await SendCommandAsync("read_parm_info", ct, new Dictionary<string, string> { ["device_id"] = model });
+
+        var parameters = AsItems(response?["resp"]?["parms"] is JsonObject list ? list["parm"] : null)
+            .Where(p => p["@rw"]?.GetValue<string>() == "R")
+            .Select(p => (Cid: p["@cid"]?.GetValue<string>() ?? "", Vid: p["@vid"]?.GetValue<string>() ?? ""))
+            .Where(p => p.Cid.Length > 0 && p.Vid.Length > 0)
+            .ToList();
+
+        known.Schedule.Record(parameters.Count > 0);
+        if (parameters.Count > 0)
+            known.Parameters = parameters;
+
+        return known.Parameters;
+    }
+
+    private static void AddValues(JsonNode response, JsonObject data)
+    {
+        foreach (var value in GetItems("val", response))
+        {
+            if (value["@error"]?.GetValue<string>() is not (null or "0"))
+                continue;
+
+            // The text is more precise than parval, and readable where parval is the number of a choice.
+            var name = value["@name"]?.GetValue<string>() ?? "?";
+            if (data.ContainsKey(name))
+                name = $"{name} ({value["@cid"]})";
+
+            data[name] = value["#text"]?.GetValue<string>().Trim() ?? "";
+            data[$"{name}__parval"] = value["@parval"]?.GetValue<string>() ?? "";
+            data[$"{name}__units"] = value["@units"]?.GetValue<string>() ?? "";
+        }
+    }
+
+    private sealed class DriveModel(RefreshSchedule schedule)
+    {
+        public RefreshSchedule Schedule { get; } = schedule;
+
+        public IReadOnlyList<(string Cid, string Vid)> Parameters { get; set; } = [];
+    }
+
     private async Task<JsonNode?> AlarmDetailAsync(CancellationToken ct)
     {
         var jsonRows = await _dbReader.GetHotRowsAsJsonAsync(ip: _ip, source: "AlarmSummaryAsync", ct);
@@ -725,7 +826,10 @@ public sealed class DanfossDeviceClient(
     /// The items of a list in a response. The conversion from XML only makes an array of an element that
     /// repeats, so a list with one item arrives as a single object.
     /// </summary>
-    private static IEnumerable<JsonObject> GetItems(string subKey, JsonNode data) => data["resp"]?.AsObject()[subKey] switch
+    private static IEnumerable<JsonObject> GetItems(string subKey, JsonNode data) =>
+        AsItems(data["resp"]?.AsObject()[subKey]);
+
+    private static IEnumerable<JsonObject> AsItems(JsonNode? list) => list switch
     {
         JsonArray items => items.OfType<JsonObject>(),
         JsonObject item => [item],
