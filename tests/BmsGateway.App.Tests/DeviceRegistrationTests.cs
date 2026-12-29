@@ -104,6 +104,50 @@ public sealed class DeviceRegistrationTests : IDisposable
             gap => Assert.True(gap >= TimeSpan.FromMilliseconds(3950), $"Only {gap.TotalMilliseconds:F0} ms between requests."));
     }
 
+    [Theory]
+    [InlineData("Danfoss")]
+    [InlineData("DanfossLegacy")]
+    [InlineData("EmersonE2")]
+    [InlineData("EmersonE3")]
+    public void A_controller_never_gets_more_than_one_connection(string type)
+    {
+        // Keeps the real handler at the bottom, unlike CreateHost. Nothing is sent.
+        var builder = CreateBuilder((Ip, type));
+        builder.AddTransports();
+        using var host = builder.Build();
+
+        var handler = host.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(Ip);
+        while (handler is DelegatingHandler { InnerHandler: { } inner })
+            handler = inner;
+
+        Assert.Equal(1, Assert.IsType<SocketsHttpHandler>(handler).MaxConnectionsPerServer);
+    }
+
+    [Fact]
+    public async Task A_registered_client_rests_for_the_configured_time_when_the_breaker_opens()
+    {
+        using var host = CreateHost((Ip, "Danfoss")); // The rest is 30 minutes by default, and the pause 1 second.
+        _network.Answer = HttpStatusCode.InternalServerError;
+
+        // Without the client, because it would pause after each of these.
+        var http = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient(Ip);
+        for (var i = 0; i < TransportExtensions.BreakerMinimumAttempts; i++)
+            (await http.GetAsync("")).Dispose();
+
+        using var cts = new CancellationTokenSource();
+        var client = host.Services.GetRequiredKeyedService<IBmsClient>(Ip);
+        await using var commands = client.GetPollingSequenceAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await commands.MoveNextAsync());
+        var resting = commands.Current.Action(cts.Token);
+
+        // Longer than the pause that follows every request.
+        Assert.NotSame(resting, await Task.WhenAny(resting, Task.Delay(TimeSpan.FromSeconds(2.5))));
+        Assert.Equal(TransportExtensions.BreakerMinimumAttempts, _network.Addresses.Count);
+
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resting);
+    }
+
     [Fact]
     public void The_longer_pause_does_not_change_the_settings_of_other_types()
     {
@@ -169,12 +213,15 @@ public sealed class DeviceRegistrationTests : IDisposable
         /// <summary>Which requests to answer with 404, by their number starting at 1.</summary>
         public Func<int, bool> Refuse { get; set; } = _ => false;
 
+        /// <summary>The status of every other answer.</summary>
+        public HttpStatusCode Answer { get; set; } = HttpStatusCode.OK;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Addresses.Enqueue(request.RequestUri!.AbsoluteUri);
             Times.Enqueue(Stopwatch.GetTimestamp());
             return Task.FromResult(new HttpResponseMessage(
-                Refuse(Times.Count) ? HttpStatusCode.NotFound : HttpStatusCode.OK));
+                Refuse(Times.Count) ? HttpStatusCode.NotFound : Answer));
         }
     }
 }

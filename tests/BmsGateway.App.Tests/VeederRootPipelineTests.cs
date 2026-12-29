@@ -72,6 +72,25 @@ public sealed class VeederRootPipelineTests
         Assert.DoesNotContain("SECRET", _log.Text);
     }
 
+    [Fact]
+    public async Task The_registered_client_pauses_between_commands()
+    {
+        using var console = FakeConsole.Answering(_ => "11");
+        using var host = CreateHost(console.Endpoint.Port);
+        var client = host.Services.GetRequiredKeyedService<IBmsClient>(Ip);
+
+        await foreach (var command in client.GetPollingSequenceAsync(CancellationToken.None))
+        {
+            await command.Action(CancellationToken.None);
+            if (console.Commands.Count == 2)
+                break;
+        }
+
+        // The setting is 1 second. Timers may fire a few milliseconds early.
+        var gap = Assert.Single(console.GetGaps());
+        Assert.True(gap >= TimeSpan.FromMilliseconds(950), $"Only {gap.TotalMilliseconds:F0} ms between commands.");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
