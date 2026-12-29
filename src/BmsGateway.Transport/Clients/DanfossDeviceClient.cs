@@ -570,9 +570,62 @@ public sealed class DanfossDeviceClient(
                 ["device_key"] = GetLeakKey(entry),
                 ["data"] = NormalizerService.Normalize(entry)
             });
+
+            if (!IsLeakZone(entry) && await ReadLeakDetectorAsync(entry, ct) is { } details)
+                dataArray.Add(new JsonObject { ["device_key"] = GetLeakKey(entry), ["data"] = details });
         }
 
         return new JsonObject { ["data"] = dataArray };
+    }
+
+    /// <summary>
+    /// Reads the refrigerant of a leak detector, and its own error status if its type has one, from the page that
+    /// the web interface shows for it. An error answer is stored too, so that missing values can be explained.
+    /// </summary>
+    private async Task<JsonObject?> ReadLeakDetectorAsync(JsonObject detector, CancellationToken ct)
+    {
+        const string statusPage = "20010";
+        const string refrigerant = "5050";
+        const string detectorError = "5057"; // The name varies, for example "HGM 1 Error".
+
+        if (!int.TryParse(Get("@bpidx"), out var index))
+            return null;
+
+        var response = await SendCommandAsync("read_list", ct, new Dictionary<string, string>(WebInterfaceParams)
+        {
+            ["table_name"] = "",
+            ["tableaddress"] = statusPage,
+            ["index"] = "0",
+            ["combo"] = Get("@combo") ?? "0",
+            ["bpidx"] = Math.Max(index - 1, 0).ToString(), // The page counts from 0 and the list from 1.
+            ["stype"] = Get("stype") ?? "0",
+            ["nodetype"] = Get("@nodetype") ?? "0",
+            ["node"] = Get("@node") ?? "0",
+            ["arg1"] = Get("@arg1") ?? "0",
+            ["arg2"] = Get("@arg2") ?? "0",
+            ["arg3"] = Get("@arg3") ?? "0"
+        });
+
+        if (response?["resp"] is not JsonObject answer)
+            return null;
+
+        var details = new JsonObject { ["details_error"] = answer["@error"]?.GetValue<string>() ?? "0" };
+        foreach (var item in AsItems(answer["items"] is JsonObject items ? items["l"] : null))
+        {
+            var name = item["@pnum"]?.GetValue<string>().TrimEnd('|') switch // Some detectors send "5050|".
+            {
+                refrigerant => "refrigerant",
+                detectorError => "detector_error",
+                _ => null
+            };
+
+            if (name is not null)
+                details[name] = item["@value"]?.GetValue<string>() ?? "";
+        }
+
+        return details;
+
+        string? Get(string name) => detector[name]?.GetValue<string>();
     }
 
     /// <summary>
@@ -582,10 +635,12 @@ public sealed class DanfossDeviceClient(
     private static string GetLeakKey(JsonObject leak)
     {
         var detector = $"leak:n{Get("@node")}:m{Get("@mod")}:p{Get("@point")}:d{Get("@arg1")}";
-        return Get("showcombo") == "0" ? $"{detector}:z{Get("@arg2")}" : detector;
+        return IsLeakZone(leak) ? $"{detector}:z{Get("@arg2")}" : detector;
 
         string Get(string name) => leak[name]?.GetValue<string>() ?? "?";
     }
+
+    private static bool IsLeakZone(JsonObject leak) => leak["showcombo"]?.GetValue<string>() == "0";
 
     /// <summary>
     /// Reads every parameter of the drives on the field bus that cannot be changed: speed, power, energy, running
