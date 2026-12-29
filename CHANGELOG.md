@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The unfinished type `Mock` is now refused before anything starts. Previously it only failed once polling was about to begin.
 - The unfinished type `VeederRoot` is replaced by `VeederRootTls350`.
 
+### Fixed
+- Danfoss suction groups on every rack after the first, and all their circuits, were missing. They were requested with their number on the whole controller instead of their position on the rack, which the controller refuses. Sites with several racks now send more `read_circuit` requests, every 2 hours as before. On racks after the first, the keys now contain the position: the only group on rack 2 is `SuctionGroup:suctId1:rackId2`.
+
 ## [2.6.0] - 2026-12-28
 
 ### Added

@@ -296,30 +296,9 @@ public sealed class DanfossDeviceClient(
 
         var outArr = new JsonArray();
 
-        var seen = new HashSet<(string rId, string sId)>();
-        foreach (var entry in jsonRows)
+        var groups = GetSuctionGroupPositions(jsonRows);
+        foreach (var (rId, sId) in groups)
         {
-            var sId = entry?["Data"]?["@suction_id"]?.GetValue<string>() ?? null;
-            var rId = entry?["Data"]?["@rack_id"]?.GetValue<string>() ?? null;
-
-            if (string.IsNullOrEmpty(sId) || string.IsNullOrEmpty(rId))
-                continue;
-
-            var addr = (rId, sId);
-
-            if (seen.Contains(addr))
-                continue;
-
-            seen.Add(addr);
-        }
-
-        // string methodName = "ReadSuctionGroupAsync";
-        int i = 0;
-        foreach (var (rId, sId) in seen)
-        {
-            i++;
-            // _logger.LogInformation("Executing {methodName} step {i} of {seen.Count}", methodName, i, seen.Count);
-
             var response = await SendCommandAsync(
                 "read_suction_group",
                 ct,
@@ -333,7 +312,7 @@ public sealed class DanfossDeviceClient(
             outArr.Add(result["data"]![0]!.DeepClone());
         }
 
-        if (seen.Count > 0 && outArr.Count == 0)
+        if (groups.Count > 0 && outArr.Count == 0)
             return null;
 
         var jsonWrap = new JsonObject
@@ -341,6 +320,30 @@ public sealed class DanfossDeviceClient(
             ["data"] = outArr.DeepClone()
         };
         return jsonWrap;
+    }
+
+    /// <summary>
+    /// The device list numbers suction groups across the whole controller. The commands for suction groups and
+    /// circuits want the position on the rack instead, starting at 1, and answer anything else with error 39.
+    /// </summary>
+    private static List<(string RackId, string SuctionId)> GetSuctionGroupPositions(JsonArray devices)
+    {
+        var ids = new HashSet<(int Rack, int Suction)>();
+        foreach (var device in devices)
+        {
+            if (int.TryParse(device?["Data"]?["@rack_id"]?.GetValue<string>(), out var rack)
+                && int.TryParse(device?["Data"]?["@suction_id"]?.GetValue<string>(), out var suction))
+            {
+                ids.Add((rack, suction));
+            }
+        }
+
+        return [.. ids
+            .GroupBy(id => id.Rack)
+            .OrderBy(rack => rack.Key)
+            .SelectMany(rack => rack
+                .OrderBy(id => id.Suction)
+                .Select((_, index) => (rack.Key.ToString(), (index + 1).ToString())))];
     }
 
     private async Task<JsonNode?> ReadCondenserAsync(CancellationToken ct)
