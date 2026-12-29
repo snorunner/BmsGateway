@@ -93,7 +93,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         }
     }
 
-    public async Task SendAsync(JsonNode payload, CancellationToken ct)
+    public async Task<SendResult> SendAsync(JsonNode payload, CancellationToken ct)
     {
         if (_stateMachine.State != IotState.Ready)
         {
@@ -109,9 +109,9 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
             }
 
             var enumerablePayload = NormalizeForHub(payload);
-            var messagesToSend = ChunkMessages(enumerablePayload, _useCompression);
+            var (messagesToSend, done) = ChunkMessages(enumerablePayload, _useCompression);
 
-            foreach (var msg in messagesToSend)
+            foreach (var (msg, items) in messagesToSend)
             {
                 try
                 {
@@ -122,6 +122,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
 
                     _logger.LogInformation("Message sent to Azure IotHub successfully.");
                     _stateMachine.Fire(IotTrigger.Success);
+                    done.AddRange(items);
                 }
                 catch (IotHubException e)
                 {
@@ -133,7 +134,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                     _stateMachine.Fire(IotTrigger.Fault);
                     await CloseClientAsync();
                     await Task.Delay(TimeSpan.FromSeconds(180), _timeProvider, ct);
-                    break;
+                    return new SendResult(done, items);
                 }
                 catch (Exception e)
                 {
@@ -141,9 +142,11 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                     _stateMachine.Fire(IotTrigger.Fault);
                     await CloseClientAsync();
                     await Task.Delay(TimeSpan.FromSeconds(180), _timeProvider, ct);
-                    break;
+                    return new SendResult(done, items);
                 }
             }
+
+            return new SendResult(done, []);
         }
         finally
         {
@@ -217,10 +220,15 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
         }
     }
 
-    private List<Message> ChunkMessages(IEnumerable<JsonObject> jsonPayloads, bool compress)
+    /// <summary>
+    /// Divides the items over messages that IoT Hub accepts, and also returns the ones that do not fit in any message.
+    /// </summary>
+    private (List<(Message Message, List<JsonObject> Items)> Messages, List<JsonObject> Skipped) ChunkMessages(
+        IEnumerable<JsonObject> jsonPayloads, bool compress)
     {
         var list = jsonPayloads.ToList();
-        var messages = new List<Message>();
+        var messages = new List<(Message, List<JsonObject>)>();
+        var skipped = new List<JsonObject>();
 
         int index = 0;
         while (index < list.Count)
@@ -273,6 +281,7 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                     _logger.LogWarning(
                         "Skipped a value that is too large for one IoT Hub message: {DataKey} of device {DeviceKey} at {Ip}.",
                         (item["Data"] as JsonObject)?.FirstOrDefault().Key, item["DeviceKey"], item["Ip"]);
+                    skipped.Add(item);
                 }
 
                 list.RemoveAt(index);
@@ -289,18 +298,18 @@ public sealed class AzureIotDevice : ICloudEdgeDevice
                 var finalJson = JsonSerializer.Serialize(finalChunk);
                 var finalCompressed = HubCompressor.ZstdB64Compress(finalJson);
                 var message = new Message(Encoding.UTF8.GetBytes(finalCompressed));
-                messages.Add(message);
+                messages.Add((message, list.GetRange(index, bestFit)));
             }
             else
             {
                 var finalJson = JsonSerializer.Serialize(finalChunk);
 
                 var message = new Message(Encoding.UTF8.GetBytes(finalJson));
-                messages.Add(message);
+                messages.Add((message, list.GetRange(index, bestFit)));
             }
 
             index += bestFit;
         }
-        return messages;
+        return (messages, skipped);
     }
 }

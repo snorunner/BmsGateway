@@ -31,6 +31,9 @@ public sealed class TelemetryWorker(
     private readonly BmsOptions _bmsOptions = bmsOptions.Value;
     private HashSet<string> _healthIps = [];
 
+    // Devices in the messages that failed and get one more try.
+    private readonly HashSet<(string? Ip, string? DeviceKey)> _failedOnce = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Optional initial delay to disjoint and let BMS handlers boot up and populate some data first
@@ -60,7 +63,6 @@ public sealed class TelemetryWorker(
 
                 _logger.LogInformation("Evaluating telemetry for sync...");
 
-                JsonArray dataToSend;
                 bool isFullFrame = _timeProvider.GetUtcNow().UtcDateTime - _lastFullFrameTime >= TimeSpan.FromMinutes(60);
 
                 // Before a full frame, so that it does not contain expired data
@@ -71,20 +73,22 @@ public sealed class TelemetryWorker(
 
                 if (isFullFrame)
                 {
+                    // Everything is now unsent, so what does not arrive stays in the deltas that follow.
                     _logger.LogInformation("Sending full frame of telemetry data.");
-                    dataToSend = await _dbReader.GetHotRowsAsJsonAsync(stoppingToken);
+                    await _dbReader.ForgetSentAsync(stoppingToken);
+                    _lastFullFrameTime = _timeProvider.GetUtcNow().UtcDateTime;
                 }
                 else
                 {
                     _logger.LogInformation("Sending delta frame of telemetry data.");
-                    dataToSend = await _dbReader.GetDeltaAsync(stoppingToken);
-
-                    if (dataToSend.Count == 0)
-                    {
-                        _logger.LogInformation("No changes detected in delta. Health telemetry only will be sent.");
-                        dataToSend = [];
-                    }
                 }
+
+                var frame = await _dbReader.GetDeltaAsync(stoppingToken);
+
+                if (frame.Items.Count == 0)
+                    _logger.LogInformation("No changes detected in delta. Health telemetry only will be sent.");
+
+                JsonArray dataToSend = [.. frame.Items.Select(item => item.DeepClone())];
 
                 // Gather dump data
                 int total = _healthIps.Count;
@@ -134,13 +138,10 @@ public sealed class TelemetryWorker(
                     ErrorDumpUtility.RemoveHealth();
                 }
 
-                await _iotDevice.SendAsync(dataToSend, stoppingToken);
+                var result = await _iotDevice.SendAsync(dataToSend, stoppingToken);
+                var dropped = DropFailedTwice(result);
 
-                if (isFullFrame)
-                {
-                    await _dbReader.ReplaceSnapshotAsync(stoppingToken);
-                    _lastFullFrameTime = _timeProvider.GetUtcNow().UtcDateTime;
-                }
+                await _dbReader.MarkAsSentAsync(frame, result.Done.Concat(dropped), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -156,6 +157,27 @@ public sealed class TelemetryWorker(
             }
         }
     }
+
+    /// <summary>
+    /// Returns the items to give up. A failed message gets one more try in the next frame, so that it cannot hold up
+    /// the rest. Some data loss is acceptable: the values are sent again when they change and with the next full frame.
+    /// </summary>
+    private List<JsonObject> DropFailedTwice(SendResult result)
+    {
+        var dropped = result.Failed.Where(item => _failedOnce.Contains(DeviceOf(item))).ToList();
+
+        _failedOnce.ExceptWith(result.Done.Select(DeviceOf));
+        _failedOnce.UnionWith(result.Failed.Select(DeviceOf));
+        _failedOnce.ExceptWith(dropped.Select(DeviceOf));
+
+        if (dropped.Count > 0)
+            _logger.LogWarning("Dropped the values of {Count} devices, because sending them failed twice.", dropped.Count);
+
+        return dropped;
+    }
+
+    private static (string? Ip, string? DeviceKey) DeviceOf(JsonObject item) =>
+        ((string?)item["Ip"], (string?)item["DeviceKey"]);
 
     private async Task CleanDbAsync(CancellationToken stoppingToken)
     {
