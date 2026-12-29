@@ -54,7 +54,8 @@ internal static class DeviceTypeExtensions
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new DanfossDeviceClient(
             transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
-            dbReader: sp.GetRequiredService<DbReader>()));
+            dbReader: sp.GetRequiredService<DbReader>(),
+            logger: sp.GetRequiredService<ILogger<DanfossDeviceClient>>()));
     }
 
     private static void AddDanfossLegacy(
@@ -67,7 +68,8 @@ internal static class DeviceTypeExtensions
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new DanfossLegacyDeviceClient(
             transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
-            dbReader: sp.GetRequiredService<DbReader>()));
+            dbReader: sp.GetRequiredService<DbReader>(),
+            logger: sp.GetRequiredService<ILogger<DanfossLegacyDeviceClient>>()));
     }
 
     private static void AddEmersonE2(
@@ -78,7 +80,8 @@ internal static class DeviceTypeExtensions
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new E2DeviceClient(
             transport: sp.CreateRecorded(entry, recording, new EmersonE2ExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
-            dbReader: sp.GetRequiredService<DbReader>()));
+            dbReader: sp.GetRequiredService<DbReader>(),
+            logger: sp.GetRequiredService<ILogger<E2DeviceClient>>()));
     }
 
     private static void AddEmersonE3(
@@ -92,7 +95,8 @@ internal static class DeviceTypeExtensions
             transport: sp.CreateRecorded(entry, recording, new EmersonE3ExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
-            transportEndpoint: url));
+            transportEndpoint: url,
+            logger: sp.GetRequiredService<ILogger<E3DeviceClient>>()));
     }
 
     private static void AddVeederRootTls350(

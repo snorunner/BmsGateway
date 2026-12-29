@@ -4,6 +4,7 @@ using BmsGateway.Storage.Telemetry;
 using System.Text.Json.Nodes;
 using BmsGateway.Transport.Utils;
 using BmsGateway.Transport.Abstractions;
+using Microsoft.Extensions.Logging;
 namespace BmsGateway.Transport.Clients;
 
 public sealed class E3DeviceClient(
@@ -11,6 +12,7 @@ public sealed class E3DeviceClient(
     string deviceIp,
     DbReader dbReader,
     string transportEndpoint,
+    ILogger<E3DeviceClient> logger,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE3Protocol _protocol = new(transportEndpoint);
@@ -52,7 +54,8 @@ public sealed class E3DeviceClient(
     {
         var request = _protocol.CreateRequest(method, httpMethod, parameters);
         var transportResult = await _transport.SendAsync(request, ct);
-        return await _protocol.ParseResponseAsync(transportResult, ct);
+        var response = await _protocol.ParseResponseAsync(transportResult, ct);
+        return response.GetValueOrLog(logger, _ip, method);
     }
 
     private async Task<bool> EnsureSessionIdAsync(CancellationToken ct)

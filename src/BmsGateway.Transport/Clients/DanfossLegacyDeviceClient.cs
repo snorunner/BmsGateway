@@ -2,6 +2,7 @@ using BmsGateway.Storage.Telemetry;
 using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Protocols;
 using BmsGateway.Transport.Utils;
+using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
@@ -16,6 +17,7 @@ public sealed class DanfossLegacyDeviceClient(
     ITransport<HttpRequestMessage, HttpResponseMessage> transport,
     string deviceIp,
     DbReader dbReader,
+    ILogger<DanfossLegacyDeviceClient> logger,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     // The largest site that was tried answered 110 in one request.
@@ -135,7 +137,7 @@ public sealed class DanfossLegacyDeviceClient(
         Action<XElement>? modifyXml = null)
     {
         var result = await transport.SendAsync(_protocol.CreateRequest(action, extraParams, modifyXml), ct);
-        var response = await _protocol.ParseResponseAsync(result, ct);
+        var response = (await _protocol.ParseResponseAsync(result, ct)).GetValueOrLog(logger, deviceIp, action);
 
         if (response is not null)
         {

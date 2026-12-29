@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Linq;
 using BmsGateway.Transport.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace BmsGateway.Transport.Clients;
 
@@ -11,6 +12,7 @@ public sealed class E2DeviceClient(
     ITransport<HttpRequestMessage, HttpResponseMessage> transport,
     string deviceIp,
     DbReader dbReader,
+    ILogger<E2DeviceClient> logger,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE2Protocol _protocol = new();
@@ -57,7 +59,8 @@ public sealed class E2DeviceClient(
     {
         var request = _protocol.CreateRequest(method, parameters);
         var transportResult = await _transport.SendAsync(request, ct);
-        return await _protocol.ParseResponseAsync(transportResult, ct);
+        var response = await _protocol.ParseResponseAsync(transportResult, ct);
+        return response.GetValueOrLog(logger, _ip, method);
     }
 
     private async Task<JsonNode?> GetControllerListAsync(CancellationToken ct)

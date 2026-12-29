@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BmsGateway.Transport.Utils;
+using Microsoft.Extensions.Logging;
 
 namespace BmsGateway.Transport.Clients;
 
@@ -12,6 +13,7 @@ public sealed class DanfossDeviceClient(
     ITransport<HttpRequestMessage, HttpResponseMessage> transport,
     string deviceIp,
     DbReader dbReader,
+    ILogger<DanfossDeviceClient> logger,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly DanfossProtocol _protocol = new();
@@ -130,7 +132,8 @@ public sealed class DanfossDeviceClient(
             modifyXml: modifyXml);
 
         var transportResult = await _transport.SendAsync(request, ct);
-        return await _protocol.ParseResponseAsync(transportResult, ct);
+        var response = await _protocol.ParseResponseAsync(transportResult, ct);
+        return response.GetValueOrLog(logger, _ip, action);
     }
 
     private async Task<JsonNode?> ReadSensorsAsync(CancellationToken ct)

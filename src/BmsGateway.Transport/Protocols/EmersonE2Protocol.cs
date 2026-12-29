@@ -39,19 +39,12 @@ public class EmersonE2Protocol
         return request;
     }
 
-    public async Task<JsonNode?> ParseResponseAsync(TransportResult<HttpResponseMessage> response, CancellationToken cancellationToken)
-    {
-        if (!response.IsSuccess || response.Value is null)
-            return null;
-
-        var json = await response.Value.Content.ReadAsStringAsync(cancellationToken);
-        try
-        {
-            return JsonNode.Parse(json);
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    public Task<TransportResult<JsonNode>> ParseResponseAsync(
+        TransportResult<HttpResponseMessage> response,
+        CancellationToken cancellationToken) =>
+        ResponseReader.ReadAsync(
+            response,
+            content => content.ReadAsStringAsync(cancellationToken),
+            json => JsonNode.Parse(json),
+            cancellationToken);
 }
