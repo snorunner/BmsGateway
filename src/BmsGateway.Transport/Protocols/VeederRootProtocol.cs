@@ -30,7 +30,7 @@ public sealed class VeederRootProtocol(string? securityCode = null)
         var functionCode = $"i{(int)report:X3}00";
         var payload = Encoding.ASCII.GetBytes($"{StartOfMessage}{_securityCode}{functionCode}");
 
-        return new TcpRequest(payload, received => FindAnswer(received.Span, functionCode));
+        return new TcpRequest(functionCode, payload, received => FindAnswer(received.Span, functionCode));
     }
 
     /// <returns>

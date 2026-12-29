@@ -4,6 +4,21 @@ using BmsGateway.App.Factories;
 using BmsGateway.App.Workers;
 using BmsGateway.Storage.Telemetry;
 
+const string dataFolder = "Data";
+
+if (args is [CapturesCommand.Name, .. var searchOptions])
+{
+    Console.OutputEncoding = System.Text.Encoding.UTF8;
+    return await CapturesCommand.RunAsync(searchOptions, dataFolder, Console.Out, Console.Error);
+}
+
+// Settings can be given as arguments, but a mistyped command must not start polling.
+if (args.Length > 0 && !args[0].StartsWith('-') && !args[0].StartsWith('/') && !args[0].Contains('='))
+{
+    Console.Error.WriteLine($"Unknown command: {args[0]}");
+    return 1;
+}
+
 // builder
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -14,13 +29,12 @@ builder.AddAppOpenTelemetry();
 builder.Services.AddHttpClient();
 
 builder.Services.AddCloudServices();
-builder.Services.AddAppDatabase("Data/database.db");
+builder.AddTelemetry(dataFolder);
 
 builder.Services.AddSingleton<DbReader>();
 builder.Services.AddSingleton<BmsHandlerFactory>();
 
 builder.Services.AddHostedService<BmsSupervisor>();
-builder.Services.AddHostedService<TelemetryWorker>();
 builder.Services.AddHostedService<MaximumLifetimeWorker>();
 
 builder.Services.Configure<HostOptions>(options =>
@@ -35,7 +49,7 @@ var host = builder.Build();
 try
 {
     ErrorDumpUtility.RemoveError();
-    host.Services.EnsureAppDatabaseCreated();
+    host.Services.PrepareDatabases(dataFolder);
     await host.RunAsync();
     return 0;
 }

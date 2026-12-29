@@ -4,6 +4,7 @@ using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Clients;
 using BmsGateway.Transport.Http;
 using BmsGateway.Transport.Protocols;
+using BmsGateway.Transport.Recording;
 using BmsGateway.Transport.Tcp;
 using Polly.Registry;
 using System.Net;
@@ -18,72 +19,78 @@ internal static class DeviceTypeExtensions
 {
     private const int VeederRootDefaultPort = 10001;
 
-    public static void AddDevice(this IServiceCollection services, BmsRecord entry, CommunicationOptions settings)
+    public static void AddDevice(this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
     {
         switch (entry.BmsType)
         {
             case BmsType.Danfoss:
-                services.AddDanfoss(entry.Ip, settings);
+                services.AddDanfoss(entry, settings, recording);
                 break;
             case BmsType.EmersonE2:
-                services.AddEmersonE2(entry.Ip, settings);
+                services.AddEmersonE2(entry, settings, recording);
                 break;
             case BmsType.EmersonE3:
-                services.AddEmersonE3(entry.Ip, settings);
+                services.AddEmersonE3(entry, settings, recording);
                 break;
             case BmsType.VeederRootTls350:
-                services.AddVeederRootTls350(entry, settings);
+                services.AddVeederRootTls350(entry, settings, recording);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported BMS type: {entry.BmsType}");
         }
     }
 
-    private static void AddDanfoss(this IServiceCollection services, string ip, CommunicationOptions settings)
+    private static void AddDanfoss(
+        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
     {
+        var ip = entry.Ip;
         services.AddHttpController(ip, $"http://{ip}/http/xml.cgi", settings);
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new DanfossDeviceClient(
-            transport: CreateHttpTransport(sp, ip, settings),
+            transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>()));
     }
 
-    private static void AddEmersonE2(this IServiceCollection services, string ip, CommunicationOptions settings)
+    private static void AddEmersonE2(
+        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
     {
+        var ip = entry.Ip;
         services.AddHttpController(ip, $"http://{ip}:14106/JSON-RPC", settings);
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new E2DeviceClient(
-            transport: CreateHttpTransport(sp, ip, settings),
+            transport: sp.CreateRecorded(entry, recording, new EmersonE2ExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>()));
     }
 
-    private static void AddEmersonE3(this IServiceCollection services, string ip, CommunicationOptions settings)
+    private static void AddEmersonE3(
+        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
     {
+        var ip = entry.Ip;
         var url = $"http://{ip}/cgi-bin/mgw.cgi";
 
         services.AddHttpController(ip, url, settings);
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new E3DeviceClient(
-            transport: CreateHttpTransport(sp, ip, settings),
+            transport: sp.CreateRecorded(entry, recording, new EmersonE3ExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
             transportEndpoint: url));
     }
 
     private static void AddVeederRootTls350(
-        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings)
+        this IServiceCollection services, BmsRecord entry, CommunicationOptions settings, RecordingOptions recording)
     {
         var ip = entry.Ip;
 
         services.AddTcpController(ip, settings);
         services.AddKeyedSingleton<IBmsClient>(ip, (sp, _) => new VeederRootDeviceClient(
-            transport: new TcpTransport(
+            transport: sp.CreateRecorded(entry, recording, new TcpExchangeFormat(), () => new TcpTransport(
                 endpoint: new IPEndPoint(IPAddress.Parse(ip), entry.Port ?? VeederRootDefaultPort),
                 timeout: TimeSpan.FromSeconds(settings.RequestTimeoutSeconds),
                 requestDelay: settings.RequestDelaySeconds,
                 breakDelay: settings.CircuitBreakDurationSeconds,
                 pipeline: sp.GetRequiredService<ResiliencePipelineProvider<string>>()
                     .GetPipeline<byte[]>(TransportExtensions.GetTcpPipelineName(ip)),
-                logger: sp.GetRequiredService<ILogger<TcpTransport>>()),
+                logger: sp.GetRequiredService<ILogger<TcpTransport>>())),
             protocol: new VeederRootProtocol(entry.SecurityCode),
             logger: sp.GetRequiredService<ILogger<VeederRootDeviceClient>>()));
     }

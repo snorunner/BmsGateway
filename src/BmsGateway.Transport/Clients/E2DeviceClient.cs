@@ -1,6 +1,5 @@
 using BmsGateway.Transport.Protocols;
 using BmsGateway.Storage.Telemetry;
-using BmsGateway.Transport.Http;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Linq;
@@ -9,13 +8,13 @@ using BmsGateway.Transport.Abstractions;
 namespace BmsGateway.Transport.Clients;
 
 public sealed class E2DeviceClient(
-    HttpTransport transport,
+    ITransport<HttpRequestMessage, HttpResponseMessage> transport,
     string deviceIp,
     DbReader dbReader,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE2Protocol _protocol = new();
-    private readonly HttpTransport _transport = transport;
+    private readonly ITransport<HttpRequestMessage, HttpResponseMessage> _transport = transport;
     private readonly string _ip = deviceIp;
     private readonly DbReader _dbReader = dbReader;
     private string _controllerName = "HVAC/LTS"; // Sensible default val

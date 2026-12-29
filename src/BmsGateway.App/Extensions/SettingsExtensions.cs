@@ -30,6 +30,12 @@ public static class SettingsExtensions
             .ValidateOnStart();
 
         builder.Services
+            .AddOptions<RecordingOptions>()
+            .Bind(builder.Configuration.GetSection(RecordingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        builder.Services
             .AddOptions<RuntimeOptions>()
             .Bind(builder.Configuration.GetSection(RuntimeOptions.SectionName))
             .ValidateDataAnnotations()

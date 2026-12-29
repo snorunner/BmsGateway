@@ -90,6 +90,8 @@ public sealed class SettingsValidationTests
     [InlineData("Logger:RetainedFileCountLimit", "0")]
     [InlineData("Logger:RetainedFileCountLimit", "101")]
     [InlineData("Azure:DeviceId", "")]
+    [InlineData("Recording:MaxResponsesPerCommand", "0")]
+    [InlineData("Recording:MaxResponsesPerCommand", "1001")]
     [InlineData("Runtime:MaxRuntimeHours", "0")]
     [InlineData("Runtime:MaxRuntimeHours", "1001")]
     public Task A_value_outside_its_limits_is_refused(string key, string value) =>

@@ -31,9 +31,11 @@ public static class TransportExtensions
             .Entries
             ?? [];
 
+        var recording = builder.GetRecordingOptions();
+
         foreach (var ep in endpoints.DistinctBy(e => e.Ip))
         {
-            builder.Services.AddDevice(ep, commSettings);
+            builder.Services.AddDevice(ep, commSettings, recording);
         }
     }
 

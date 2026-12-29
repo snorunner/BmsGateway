@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using BmsGateway.Transport.Protocols;
-using BmsGateway.Transport.Http;
 using BmsGateway.Storage.Telemetry;
 using System.Text.Json.Nodes;
 using BmsGateway.Transport.Utils;
@@ -8,14 +7,14 @@ using BmsGateway.Transport.Abstractions;
 namespace BmsGateway.Transport.Clients;
 
 public sealed class E3DeviceClient(
-    HttpTransport transport,
+    ITransport<HttpRequestMessage, HttpResponseMessage> transport,
     string deviceIp,
     DbReader dbReader,
     string transportEndpoint,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE3Protocol _protocol = new(transportEndpoint);
-    private readonly HttpTransport _transport = transport;
+    private readonly ITransport<HttpRequestMessage, HttpResponseMessage> _transport = transport;
     private readonly string _ip = deviceIp;
     private readonly DbReader _dbReader = dbReader;
     private readonly RefreshSchedule _inventorySchedule =

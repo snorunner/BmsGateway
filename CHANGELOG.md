@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - **Work in progress:** Veeder-Root TLS-350 consoles behind a serial device server, with the type `VeederRootTls350`. Tank inventory, tank status, active alarms and liquid sensors are read once per minute, and the software version, units and product labels every 6 hours. Only commands that read are ever sent. Built from the manual and never tested with a real console, so do not use it in production yet.
 - Optional `Port` and `SecurityCode` for each entry in `Bms`. They are refused for types that do not use them.
+- Optional `Recording` section, for development. `Capture` saves raw responses in `Data/Raw/captures.db`, and `Replay` answers commands with them without contacting controllers or Azure. With both on, only commands without a saved response are sent.
+- The `captures` command, which searches the saved responses. Any other command is refused, so that a typing mistake does not start polling.
 
 ### Changed
 - The pause after each request and the rest after a circuit break moved from `HttpTransport` to `PacedTransport`, so that connections other than HTTP can use them. Nothing changes for existing controllers.

@@ -51,6 +51,13 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
     /// <summary>Replaces the default answer to a command.</summary>
     public Dictionary<string, string> Answers { get; } = [];
 
+    /// <summary>Puts something between the client and the transport.</summary>
+    public Func<ITransport<HttpRequestMessage, HttpResponseMessage>, ITransport<HttpRequestMessage, HttpResponseMessage>> Wrap { get; init; } =
+        transport => transport;
+
+    /// <summary>The number of requests that arrived.</summary>
+    public int TotalCount => _requests.Count;
+
     public int Count(string command) => _requests.Count(r => r.Command == command);
 
     /// <summary>The content of every request for a command, in the order they arrived.</summary>
@@ -67,11 +74,12 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
 
     public void StartPolling()
     {
+        var transport = Wrap(_transport);
         IBmsClient client = _type switch
         {
-            ControllerType.E2 => new E2DeviceClient(_transport, Ip, Database.Reader, Time),
-            ControllerType.E3 => new E3DeviceClient(_transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Time),
-            _ => new DanfossDeviceClient(_transport, Ip, Database.Reader, Time)
+            ControllerType.E2 => new E2DeviceClient(transport, Ip, Database.Reader, Time),
+            ControllerType.E3 => new E3DeviceClient(transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Time),
+            _ => new DanfossDeviceClient(transport, Ip, Database.Reader, Time)
         };
 
         _handler = new BmsHandler(

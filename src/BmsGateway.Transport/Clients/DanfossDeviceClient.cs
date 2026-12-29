@@ -1,4 +1,3 @@
-using BmsGateway.Transport.Http;
 using BmsGateway.Storage.Telemetry;
 using BmsGateway.Transport.Abstractions;
 using BmsGateway.Transport.Protocols;
@@ -10,13 +9,13 @@ using BmsGateway.Transport.Utils;
 namespace BmsGateway.Transport.Clients;
 
 public sealed class DanfossDeviceClient(
-    HttpTransport transport,
+    ITransport<HttpRequestMessage, HttpResponseMessage> transport,
     string deviceIp,
     DbReader dbReader,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly DanfossProtocol _protocol = new();
-    private readonly HttpTransport _transport = transport;
+    private readonly ITransport<HttpRequestMessage, HttpResponseMessage> _transport = transport;
     private readonly string _ip = deviceIp;
     private readonly DbReader _dbReader = dbReader;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;

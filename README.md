@@ -92,6 +92,14 @@ The program does not start if a setting is outside the limits below. The log say
     - Minimum: 1
     - Maximum: 28
 
+### Recording
+Optional, for development. See [Capturing and replaying responses](#capturing-and-replaying-responses).
+- Capture `bool`: When true, saves the raw response to every command in `Data/Raw/captures.db`. The default is `false`.
+- Replay `bool`: When true, answers commands with the newest saved response, and sends nothing to Azure. The default is `false`.
+- MaxResponsesPerCommand `int`: The number of different responses to keep for each command. Errors are counted separately. The default is 20.
+    - Minimum: 1
+    - Maximum: 1000
+
 ### Example `appsettings.json`:
 ```json
 {
@@ -132,6 +140,11 @@ The program does not start if a setting is outside the limits below. The log say
         "SecurityCode": ""
       }
     ]
+  },
+  "Recording": {
+    "Capture": false,
+    "Replay": false,
+    "MaxResponsesPerCommand": 20
   },
   "Runtime": {
     "UseMaximumRuntime": true,
@@ -184,6 +197,26 @@ After provisioning, the Azure device key is saved encrypted in `Data/cloudpersis
 If IoT Hub rejects the stored key, the device is provisioned again automatically, at most once per hour. This also requires the certificate and Key Vault access.
 
 If no valid certificate is found, the program logs a warning and keeps polling. It can only send to Azure while the stored key works. A certificate installed or renewed later is found without a restart.
+
+### Capturing and replaying responses
+| Capture | Replay | What happens to a command |
+|---|---|---|
+| off | off | It is sent to the controller. Nothing is saved. |
+| on | off | It is sent to the controller, and the response is saved. |
+| off | on | It is answered with the saved response. Without one it fails. **No controller is ever contacted.** |
+| on | on | It is answered with the saved response. Without a usable one, it is sent to the controller and the response is saved. |
+
+- While `Replay` is on, nothing is sent to Azure and `Data/database.db` is not used. The results are in `Data/Raw/replay.db`, which is emptied at every start.
+- With both on, **missing commands go to the real controllers in `Bms`**, with the usual pauses. Saved responses are never refreshed: to get new ones, turn `Replay` off or delete `Data/Raw`. An E3 is also asked for a new session, because it would refuse a saved one.
+- Responses are found by controller type, IP and command. To replay captures from another machine, stop the program there, copy its `Data/Raw` folder, and use the same types and IPs in `Bms`.
+- Timeouts, incomplete responses, and failed attempts that were retried are not saved.
+- The security code of a Veeder-Root console is never saved.
+
+To search the captures, use the `captures` command. It prints JSON and never starts polling:
+```bash
+dotnet run --project src/BmsGateway.App -- captures --ip 192.0.2.1 --contains "ANTISWEAT" --since 2026-12-31
+```
+The options are `--ip`, `--command` (text in the command), `--contains` (text in the response), `--since` and `--limit`. All are optional. The file can also be opened with any SQLite program, where the view `Captures` shows the responses as text.
 
 ### Running natively (cross-platform)
 To run the project natively, you must have `.NET` runtime/SDK `>=10.0`.

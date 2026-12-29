@@ -38,7 +38,7 @@ The local `Data/database.db` is only a test copy. Its data may be deleted withou
 - `src/BmsGateway.App`: host, DI registration (`Extensions/`), options, background workers
 - `src/BmsGateway.Transport`: HTTP and TCP transports, protocols, device clients, polling handlers
 - `src/BmsGateway.Cloud`: Azure provisioning, IoT Hub client, certificates, device key storage
-- `src/BmsGateway.Storage`: SQLite telemetry
+- `src/BmsGateway.Storage`: SQLite telemetry and captured raw responses
 - `tests/`: xUnit, one project per source project
 
 ## Code
