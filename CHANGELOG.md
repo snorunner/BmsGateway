@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-29
+
 ### Added
 - Danfoss AK-SC 255 and 355, with the type `DanfossLegacy`: sensors, inputs, relays, variable outputs, racks, suction groups, circuits, condensers, air handlers, lighting, alarms, health and opening hours. Racks and air handlers have keys such as `equipment:COMPRESSOR:0` and `hvac:1`, because many of them have no address. The pause between requests is at least 4 seconds, even if `RequestDelaySeconds` is lower. Commands that the firmware does not know are only tried once a day. A 255 without the file `xml.cgi` answers 404 and cannot be read.
 - **Work in progress:** Veeder-Root TLS-350 consoles behind a serial device server, with the type `VeederRootTls350`. Tank inventory, tank status, active alarms and liquid sensors are read once per minute, and the software version, units and product labels every 6 hours. Only commands that read are ever sent. Built from the manual and never tested with a real console, so do not use it in production yet.

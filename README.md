@@ -1,6 +1,6 @@
 # BmsGateway
 
-![Version](https://img.shields.io/badge/version-2.3.2-green)
+![Version](https://img.shields.io/badge/version-2.7.0-green)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat)
 ![Cloud](https://img.shields.io/badge/Azure-IoT_Hub-0089D6?style=flat&logo=microsoftazure&logoColor=white)
 ![.NET Version](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat&logo=.net&logoColor=white)
@@ -9,7 +9,7 @@
 ## Description
 The BMS Gateway is a .NET 10 edge application designed to run on virtual machines deployed inside commercial facilities. Its primary mission is to:
 
-- Poll local Building Management System (BMS) hardware devices (such as Emerson E2 controllers and Veeder-Root tank gauges) over local networks.
+- Poll local Building Management System (BMS) hardware devices (Emerson E2 and E3 controllers, Danfoss controllers and, as work in progress, Veeder-Root tank gauges) over local networks.
 
 - Persist raw telemetry locally into an SQLite database via high-performance bulk operations.
 
@@ -87,10 +87,10 @@ The program does not start if a setting is outside the limits below. The log say
 
 ### Runtime
 - UseMaximumRuntime `bool`: When false, ignores all other features in this section.
-- MaxRuntimeHours `int`: The maximum amount of time the program is allowed to run before shutting down.
+- MaxRuntimeHours `int`: The maximum amount of time the program is allowed to run before shutting down. Only used when `NextShutdownDay` is empty.
     - Minimum: 1
     - Maximum: 1000
-- NextShutdownDay `unique` `Array<int>`: The next day of month the driver will shut down on (UTC).
+- NextShutdownDay `unique` `Array<int>`: The days of the month to shut down on. The program stops at the start of the next one, in local time.
     - Minimum: 1
     - Maximum: 28
 
