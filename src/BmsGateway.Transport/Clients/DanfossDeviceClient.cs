@@ -80,12 +80,15 @@ public sealed class DanfossDeviceClient(
         var suctionGroups = Add("ReadSuctionGroupAsync", ReadSuctionGroupAsync, requires: devices);
         Add("ReadCondenserAsync", ReadCondenserAsync, requires: devices);
         Add("ReadCircuitAsync", ReadCircuitAsync, requires: suctionGroups);
+        Add("ReadStoreScheduleAsync", ct => ReadBareAsync("read_store_schedule", "store_schedule", ct), hours: 24);
+        Add("ReadHolidaysAsync", ct => ReadBareAsync("read_holidays", "holidays", ct), hours: 24);
 
         return lists;
 
-        RefreshSchedule Add(string name, Func<CancellationToken, Task<JsonNode?>> read, RefreshSchedule? requires = null)
+        RefreshSchedule Add(
+            string name, Func<CancellationToken, Task<JsonNode?>> read, RefreshSchedule? requires = null, int hours = 2)
         {
-            var schedule = new RefreshSchedule(TimeSpan.FromHours(2), _timeProvider, requires);
+            var schedule = new RefreshSchedule(TimeSpan.FromHours(hours), _timeProvider, requires);
 
             // The required list may have failed since this command was queued.
             lists.Add((new ClientCommand(
@@ -99,7 +102,7 @@ public sealed class DanfossDeviceClient(
 
     private IEnumerable<ClientCommand> GetContinuousCommands()
     {
-        yield return new ClientCommand("ReadSystemStatusAsync", ct => ReadSystemStatusAsync(ct));
+        yield return new ClientCommand("ReadSystemStatusAsync", ct => ReadBareAsync("read_system_status", "system_status", ct));
         yield return new ClientCommand("AlarmSummaryAsync", ct => AlarmSummaryAsync(ct));
         yield return new ClientCommand("ReadLightingAsync", ct => ReadLightingAsync(ct));
         yield return new ClientCommand("ReadHvacAsync", ct => ReadHvacAsync(ct));
@@ -166,13 +169,11 @@ public sealed class DanfossDeviceClient(
         return InjectedNodetypeParse("3", "var_output", response);
     }
 
-    private async Task<JsonNode?> ReadSystemStatusAsync(CancellationToken ct)
+    /// <summary>Stores a whole answer as one device.</summary>
+    private async Task<JsonNode?> ReadBareAsync(string action, string deviceKey, CancellationToken ct)
     {
-        var response = await SendCommandAsync("read_system_status", ct);
-        if (response is null)
-            return null;
-
-        return BareParse("system_status", response);
+        var response = await SendCommandAsync(action, ct);
+        return response is null ? null : BareParse(deviceKey, response);
     }
 
     private async Task<JsonNode?> AlarmSummaryAsync(CancellationToken ct)

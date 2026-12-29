@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Danfoss drives (VFDs) on the field bus: all their read-only parameters, such as frequency, power, energy, running hours, temperatures and alarm words, under the name of the parameter. This takes one more request per drive and cycle, plus one per drive model and day, only for controllers that report having drives.
 - Danfoss equipment details that the web interface shows: condenser fans with their VFD speed (`fans__inv_pct`, in tenths of a percent), compressors, suction and discharge pressures, cut-outs and defrost schedules, under keys such as `equipment:COND:nt2:1`. This takes one more request every 15 minutes, only for controllers with refrigeration.
 - The health of Danfoss controllers under the key `system_status`: the number of nodes offline, a low battery, a cleared database, overrides, critical alarms and network failures. This takes one more request per cycle.
+- The opening hours, time zone and holidays set in Danfoss controllers, under the keys `store_schedule` and `holidays`. This takes two more requests per day.
 - The `captures` command, which searches the saved responses. Any other command is refused, so that a typing mistake does not start polling.
 
 ### Changed
