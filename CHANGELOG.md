@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The pause after each request and the rest after a circuit break moved from `HttpTransport` to `PacedTransport`, so that connections other than HTTP can use them. Nothing changes for existing controllers.
 - Each device type is now registered in one place, `DeviceTypeExtensions`.
 - A failed request to an Emerson or Danfoss controller now logs a warning with the IP, the command and the reason: the status code, the timeout or connection error, or why the answer could not be read, with its first 200 characters. Previously the log only said that the poll step returned null.
+- The health telemetry has a new field, `LastFailureReason`, with the last request that failed and the reason, for all controllers. It can contain the first 200 characters of an answer that could not be read. `LastFailure` now also counts such answers. The other fields are unchanged.
 - The unfinished type `Mock` is now refused before anything starts. Previously it only failed once polling was about to begin.
 - The unfinished type `VeederRoot` is replaced by `VeederRootTls350`.
 

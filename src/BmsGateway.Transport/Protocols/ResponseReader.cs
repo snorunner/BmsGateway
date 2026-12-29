@@ -34,14 +34,16 @@ internal static class ResponseReader
         }
     }
 
-    /// <returns>The answer, or null if the request failed. The reason is then in the log.</returns>
-    public static JsonNode? GetValueOrLog(
-        this TransportResult<JsonNode> result, ILogger logger, string ip, string command)
+    /// <returns>The answer, or null if the request failed. The reason is then in the log and the health status.</returns>
+    public static JsonNode? GetValueOrReport(
+        this TransportResult<JsonNode> result, ILogger logger, IRequestFailureSink failures, string ip, string command)
     {
         if (result.IsSuccess)
             return result.Value;
 
-        logger.LogWarning("Request {Command} to IP {IP} failed: {Reason}", command, ip, result.ErrorMessage);
+        var reason = result.ErrorMessage ?? "unknown";
+        logger.LogWarning("Request {Command} to IP {IP} failed: {Reason}", command, ip, reason);
+        failures.RequestFailed(ip, command, reason);
         return null;
     }
 

@@ -155,6 +155,21 @@ public sealed class VeederRootPipelineTests
         Assert.Equal("DegradedOrOpen", metrics.GetHealthForIp(Ip).Status);
     }
 
+    [Fact]
+    public async Task The_health_status_says_which_report_failed_and_why()
+    {
+        using var console = FakeConsole.HangingUp();
+        using var host = CreateHost(console.Endpoint.Port);
+        var client = host.Services.GetRequiredKeyedService<IBmsClient>(Ip);
+        await using var commands = client.GetPollingSequenceAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await commands.MoveNextAsync());
+
+        await commands.Current.Action(CancellationToken.None);
+
+        var reason = host.Services.GetRequiredService<MetricsTracker>().GetHealthForIp(Ip).LastFailureReason;
+        Assert.Matches("^SoftwareVersion: .+", reason);
+    }
+
     private static IPEndPoint GetClosedPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);

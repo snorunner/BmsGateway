@@ -14,6 +14,7 @@ public sealed class DanfossDeviceClient(
     string deviceIp,
     DbReader dbReader,
     ILogger<DanfossDeviceClient> logger,
+    IRequestFailureSink failures,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly DanfossProtocol _protocol = new();
@@ -133,7 +134,7 @@ public sealed class DanfossDeviceClient(
 
         var transportResult = await _transport.SendAsync(request, ct);
         var response = await _protocol.ParseResponseAsync(transportResult, ct);
-        return response.GetValueOrLog(logger, _ip, action);
+        return response.GetValueOrReport(logger, failures, _ip, action);
     }
 
     private async Task<JsonNode?> ReadSensorsAsync(CancellationToken ct)

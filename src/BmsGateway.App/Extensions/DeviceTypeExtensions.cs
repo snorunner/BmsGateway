@@ -55,7 +55,8 @@ internal static class DeviceTypeExtensions
             transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
-            logger: sp.GetRequiredService<ILogger<DanfossDeviceClient>>()));
+            logger: sp.GetRequiredService<ILogger<DanfossDeviceClient>>(),
+            failures: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddDanfossLegacy(
@@ -69,7 +70,8 @@ internal static class DeviceTypeExtensions
             transport: sp.CreateRecorded(entry, recording, new DanfossExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
-            logger: sp.GetRequiredService<ILogger<DanfossLegacyDeviceClient>>()));
+            logger: sp.GetRequiredService<ILogger<DanfossLegacyDeviceClient>>(),
+            failures: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddEmersonE2(
@@ -81,7 +83,8 @@ internal static class DeviceTypeExtensions
             transport: sp.CreateRecorded(entry, recording, new EmersonE2ExchangeFormat(), () => CreateHttpTransport(sp, ip, settings)),
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
-            logger: sp.GetRequiredService<ILogger<E2DeviceClient>>()));
+            logger: sp.GetRequiredService<ILogger<E2DeviceClient>>(),
+            failures: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddEmersonE3(
@@ -96,7 +99,8 @@ internal static class DeviceTypeExtensions
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
             transportEndpoint: url,
-            logger: sp.GetRequiredService<ILogger<E3DeviceClient>>()));
+            logger: sp.GetRequiredService<ILogger<E3DeviceClient>>(),
+            failures: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddVeederRootTls350(
@@ -115,6 +119,8 @@ internal static class DeviceTypeExtensions
                     .GetPipeline<byte[]>(TransportExtensions.GetTcpPipelineName(ip)),
                 logger: sp.GetRequiredService<ILogger<TcpTransport>>())),
             protocol: new VeederRootProtocol(entry.SecurityCode),
+            deviceIp: ip,
+            failures: sp.GetRequiredService<MetricsTracker>(),
             logger: sp.GetRequiredService<ILogger<VeederRootDeviceClient>>()));
     }
 

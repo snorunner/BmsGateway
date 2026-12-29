@@ -60,6 +60,7 @@ public sealed class RecordingModeTests : IDisposable
             ["Recording:Replay"] = replay.ToString()
         });
         builder.AddSettings();
+        builder.Services.AddSingleton<MetricsTracker>();
         builder.AddTransports();
         builder.AddTelemetry(_folder);
 

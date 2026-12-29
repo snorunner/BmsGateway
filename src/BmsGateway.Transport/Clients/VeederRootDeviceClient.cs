@@ -25,6 +25,8 @@ public sealed class VeederRootDeviceClient : IBmsClient
 
     private readonly ITransport<TcpRequest, byte[]> _transport;
     private readonly VeederRootProtocol _protocol;
+    private readonly string _ip;
+    private readonly IRequestFailureSink _failures;
     private readonly ILogger<VeederRootDeviceClient> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly List<(ClientCommand Command, RefreshSchedule Schedule)> _lists = [];
@@ -34,11 +36,15 @@ public sealed class VeederRootDeviceClient : IBmsClient
     public VeederRootDeviceClient(
         ITransport<TcpRequest, byte[]> transport,
         VeederRootProtocol protocol,
+        string deviceIp,
+        IRequestFailureSink failures,
         ILogger<VeederRootDeviceClient>? logger = null,
         TimeProvider? timeProvider = null)
     {
         _transport = transport;
         _protocol = protocol;
+        _ip = deviceIp;
+        _failures = failures;
         _logger = logger ?? NullLogger<VeederRootDeviceClient>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -113,7 +119,9 @@ public sealed class VeederRootDeviceClient : IBmsClient
         var result = await _transport.SendAsync(_protocol.CreateRequest(report), ct);
         if (!result.IsSuccess)
         {
-            _logger.LogWarning("Could not read {Report}: {Reason}", report, result.ErrorMessage);
+            var reason = result.ErrorMessage ?? "unknown";
+            _logger.LogWarning("Request {Command} to IP {IP} failed: {Reason}", report, _ip, reason);
+            _failures.RequestFailed(_ip, report.ToString(), reason);
             return null;
         }
 

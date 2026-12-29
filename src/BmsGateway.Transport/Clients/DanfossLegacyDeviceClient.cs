@@ -18,6 +18,7 @@ public sealed class DanfossLegacyDeviceClient(
     string deviceIp,
     DbReader dbReader,
     ILogger<DanfossLegacyDeviceClient> logger,
+    IRequestFailureSink failures,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     // The largest site that was tried answered 110 in one request.
@@ -137,7 +138,7 @@ public sealed class DanfossLegacyDeviceClient(
         Action<XElement>? modifyXml = null)
     {
         var result = await transport.SendAsync(_protocol.CreateRequest(action, extraParams, modifyXml), ct);
-        var response = (await _protocol.ParseResponseAsync(result, ct)).GetValueOrLog(logger, deviceIp, action);
+        var response = (await _protocol.ParseResponseAsync(result, ct)).GetValueOrReport(logger, failures, deviceIp, action);
 
         if (response is not null)
         {

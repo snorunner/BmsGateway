@@ -13,6 +13,7 @@ public sealed class E3DeviceClient(
     DbReader dbReader,
     string transportEndpoint,
     ILogger<E3DeviceClient> logger,
+    IRequestFailureSink failures,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE3Protocol _protocol = new(transportEndpoint);
@@ -55,7 +56,7 @@ public sealed class E3DeviceClient(
         var request = _protocol.CreateRequest(method, httpMethod, parameters);
         var transportResult = await _transport.SendAsync(request, ct);
         var response = await _protocol.ParseResponseAsync(transportResult, ct);
-        return response.GetValueOrLog(logger, _ip, method);
+        return response.GetValueOrReport(logger, failures, _ip, method);
     }
 
     private async Task<bool> EnsureSessionIdAsync(CancellationToken ct)

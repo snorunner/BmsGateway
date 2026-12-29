@@ -1,10 +1,11 @@
 using System.Diagnostics.Metrics;
 using System.Collections.Concurrent;
+using BmsGateway.Transport.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace BmsGateway.App;
 
-public sealed class MetricsTracker : IDisposable
+public sealed class MetricsTracker : IRequestFailureSink, IDisposable
 {
     private readonly MeterListener _listener;
     private readonly ILogger<MetricsTracker> _logger;
@@ -72,6 +73,14 @@ public sealed class MetricsTracker : IDisposable
         }
     }
 
+    public void RequestFailed(string ip, string command, string reason)
+    {
+        var summary = _endpointHealth.GetOrAdd(ip, _ => new EndpointHealthSummary());
+
+        summary.LastFailure = DateTime.UtcNow;
+        summary.LastFailureReason = $"{command}: {reason}";
+    }
+
     public EndpointHealthSummary GetHealthForIp(string ip) =>
         _endpointHealth.TryGetValue(ip, out var summary) ? summary : new EndpointHealthSummary();
 
@@ -91,4 +100,7 @@ public class EndpointHealthSummary
     public int ConsecutiveFailures { get; set; }
     public string Status { get; set; } = "Unknown";
     public string LastException { get; set; } = string.Empty;
+
+    /// <summary>The last request that failed, and why. Like the time, it stays after a success.</summary>
+    public string LastFailureReason { get; set; } = string.Empty;
 }

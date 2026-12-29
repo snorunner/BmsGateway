@@ -13,6 +13,7 @@ public sealed class E2DeviceClient(
     string deviceIp,
     DbReader dbReader,
     ILogger<E2DeviceClient> logger,
+    IRequestFailureSink failures,
     TimeProvider? timeProvider = null) : IBmsClient
 {
     private readonly EmersonE2Protocol _protocol = new();
@@ -60,7 +61,7 @@ public sealed class E2DeviceClient(
         var request = _protocol.CreateRequest(method, parameters);
         var transportResult = await _transport.SendAsync(request, ct);
         var response = await _protocol.ParseResponseAsync(transportResult, ct);
-        return response.GetValueOrLog(logger, _ip, method);
+        return response.GetValueOrReport(logger, failures, _ip, method);
     }
 
     private async Task<JsonNode?> GetControllerListAsync(CancellationToken ct)
