@@ -106,7 +106,7 @@ public static class TransportExtensions
 
     /// <summary>
     /// The name of the pipeline of a TCP controller. <see cref="MetricsTracker"/> takes the IP from it for the
-    /// health status, so it has the same form as the names that HttpClient gives to its pipelines.
+    /// last exception, so it has the same form as the names that HttpClient gives to its pipelines.
     /// </summary>
     internal static string GetTcpPipelineName(string ip) => $"{ip}-Pipeline";
 

@@ -99,10 +99,10 @@ internal sealed class FakeController : HttpMessageHandler, IHttpClientFactory
         var transport = Wrap(_transport);
         IBmsClient client = _type switch
         {
-            ControllerType.E2 => new E2DeviceClient(transport, Ip, Database.Reader, Log.For<E2DeviceClient>(), new IgnoredFailures(), Time),
-            ControllerType.E3 => new E3DeviceClient(transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Log.For<E3DeviceClient>(), new IgnoredFailures(), Time),
-            ControllerType.DanfossLegacy => new DanfossLegacyDeviceClient(transport, Ip, Database.Reader, Log.For<DanfossLegacyDeviceClient>(), new IgnoredFailures(), Time),
-            _ => new DanfossDeviceClient(transport, Ip, Database.Reader, Log.For<DanfossDeviceClient>(), new IgnoredFailures(), Time)
+            ControllerType.E2 => new E2DeviceClient(transport, Ip, Database.Reader, Log.For<E2DeviceClient>(), new IgnoredHealth(), Time),
+            ControllerType.E3 => new E3DeviceClient(transport, Ip, Database.Reader, $"http://{Ip}/cgi-bin/mgw.cgi", Log.For<E3DeviceClient>(), new IgnoredHealth(), Time),
+            ControllerType.DanfossLegacy => new DanfossLegacyDeviceClient(transport, Ip, Database.Reader, Log.For<DanfossLegacyDeviceClient>(), new IgnoredHealth(), Time),
+            _ => new DanfossDeviceClient(transport, Ip, Database.Reader, Log.For<DanfossDeviceClient>(), new IgnoredHealth(), Time)
         };
 
         _handler = new BmsHandler(

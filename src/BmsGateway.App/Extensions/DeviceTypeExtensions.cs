@@ -56,7 +56,7 @@ internal static class DeviceTypeExtensions
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
             logger: sp.GetRequiredService<ILogger<DanfossDeviceClient>>(),
-            failures: sp.GetRequiredService<MetricsTracker>()));
+            health: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddDanfossLegacy(
@@ -71,7 +71,7 @@ internal static class DeviceTypeExtensions
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
             logger: sp.GetRequiredService<ILogger<DanfossLegacyDeviceClient>>(),
-            failures: sp.GetRequiredService<MetricsTracker>()));
+            health: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddEmersonE2(
@@ -84,7 +84,7 @@ internal static class DeviceTypeExtensions
             deviceIp: ip,
             dbReader: sp.GetRequiredService<DbReader>(),
             logger: sp.GetRequiredService<ILogger<E2DeviceClient>>(),
-            failures: sp.GetRequiredService<MetricsTracker>()));
+            health: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddEmersonE3(
@@ -100,7 +100,7 @@ internal static class DeviceTypeExtensions
             dbReader: sp.GetRequiredService<DbReader>(),
             transportEndpoint: url,
             logger: sp.GetRequiredService<ILogger<E3DeviceClient>>(),
-            failures: sp.GetRequiredService<MetricsTracker>()));
+            health: sp.GetRequiredService<MetricsTracker>()));
     }
 
     private static void AddVeederRootTls350(
@@ -120,7 +120,7 @@ internal static class DeviceTypeExtensions
                 logger: sp.GetRequiredService<ILogger<TcpTransport>>())),
             protocol: new VeederRootProtocol(entry.SecurityCode),
             deviceIp: ip,
-            failures: sp.GetRequiredService<MetricsTracker>(),
+            health: sp.GetRequiredService<MetricsTracker>(),
             logger: sp.GetRequiredService<ILogger<VeederRootDeviceClient>>()));
     }
 

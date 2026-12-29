@@ -5,7 +5,11 @@ using Microsoft.Extensions.Logging;
 
 namespace BmsGateway.App;
 
-public sealed class MetricsTracker : IRequestFailureSink, IDisposable
+/// <summary>
+/// Keeps the health of every controller. It comes from the result of each request. Polly only adds the type of the
+/// last exception: it measures attempts and pipelines, and does not see every failure.
+/// </summary>
+public sealed class MetricsTracker : IRequestHealth, IDisposable
 {
     private readonly MeterListener _listener;
     private readonly ILogger<MetricsTracker> _logger;
@@ -35,7 +39,6 @@ public sealed class MetricsTracker : IRequestFailureSink, IDisposable
         _listener.Start();
     }
 
-    // Inside MetricsTracker.cs, update RecordMeasurement to maintain state:
     private readonly ConcurrentDictionary<string, EndpointHealthSummary> _endpointHealth = new();
 
     private void RecordMeasurement<T>(string instrumentName, T value, ReadOnlySpan<KeyValuePair<string, object?>> tags) where T : struct
@@ -56,29 +59,29 @@ public sealed class MetricsTracker : IRequestFailureSink, IDisposable
                 isHandledFailure = handled;
         }
 
-        var summary = _endpointHealth.GetOrAdd(ip, _ => new EndpointHealthSummary());
-
         if (isHandledFailure || !string.IsNullOrEmpty(exceptionType))
-        {
-            summary.ConsecutiveFailures++;
-            summary.LastFailure = DateTime.UtcNow;
-            summary.LastException = exceptionType;
-            summary.Status = "DegradedOrOpen";
-        }
-        else
-        {
-            summary.ConsecutiveFailures = 0;
-            summary.LastSuccess = DateTime.UtcNow;
-            summary.Status = "Healthy";
-        }
+            GetOrAdd(ip).LastException = exceptionType;
+    }
+
+    private EndpointHealthSummary GetOrAdd(string ip) => _endpointHealth.GetOrAdd(ip, _ => new EndpointHealthSummary());
+
+    public void RequestSucceeded(string ip)
+    {
+        var summary = GetOrAdd(ip);
+
+        summary.ConsecutiveFailures = 0;
+        summary.LastSuccess = DateTime.UtcNow;
+        summary.Status = "Healthy";
     }
 
     public void RequestFailed(string ip, string command, string reason)
     {
-        var summary = _endpointHealth.GetOrAdd(ip, _ => new EndpointHealthSummary());
+        var summary = GetOrAdd(ip);
 
+        summary.ConsecutiveFailures++;
         summary.LastFailure = DateTime.UtcNow;
         summary.LastFailureReason = $"{command}: {reason}";
+        summary.Status = "DegradedOrOpen";
     }
 
     public EndpointHealthSummary GetHealthForIp(string ip) =>
