@@ -52,6 +52,8 @@ The local `Data/database.db` is only a test copy. Its data may be deleted withou
 - Take the time from `TimeProvider` in anything that waits or expires, so that tests can use a fake clock.
 - Polled data only has to become correct eventually and then stay correct. Do not add complexity to avoid a temporary state that corrects itself, such as old data that expires within days.
 - Behaviour changes need tests. Record notable changes in `CHANGELOG.md` under `[Unreleased]`.
+- When you commit a branch that you have worked (unless it is a release branch) then you should delete it, except for master, which always stays, for obvious reasons.
+- Try your best never to edit the way `DeviceKey` is constructed for commands. This is important because a lot of Azure consumption relies on stable DeviceKeys/the same format for the same kinds of messages over time. If you must change it, notify the user before doing so and explain why.
 
 ## Secrets
 

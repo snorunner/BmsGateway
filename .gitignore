@@ -7,12 +7,13 @@ obj/
 *.user
 *.userosscache
 *.sln.docstates
-
-# Visual Studio cache/options
-.vs/
+notes/
+CLAUDE.local.md
 
 # Visual Studio Code
+.vs/
 .vscode/
+.vscodecsdt/
 
 # Rider
 .idea/
